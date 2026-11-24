@@ -125,8 +125,8 @@ Correctness and robustness
       wiring has an error. Each game has its own bench (`settings/games/<rom>.lab`) and its own setup
       (`settings/games/<rom>.ini`): speed, CPU core, RSP engine, rewind, driver, resolution, widescreen, textures,
       accuracy, the save chip and the Rumble Pak per player, applied when the game starts
-- [ ] The workbench offers 4 MB or 8 MB RAM, a TV standard and a Controller Pak only if the core gains them (it has
-      8 MB, takes the region from the ROM, and has no Controller Pak)
+- [ ] The workbench offers 4 MB or 8 MB RAM and a TV standard only if the core gains them (it has 8 MB and takes the
+      region from the ROM). The Controller Pak is on the workbench now (a device in a controller's pak slot)
 - [ ] Undo and redo, copy and paste, and a minimap on the workbench; keyboard-only wiring (it is mouse-driven now)
 - [ ] Library: sort order, play time, and cover pictures fetched for the user (the code makes no network
       connections, so this needs a decision)

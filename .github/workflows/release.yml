@@ -3,8 +3,9 @@ name: Release builds
 # Builds the installers: a .dmg for macOS, a setup wizard plus a portable .zip for
 # Windows, and an AppImage for Linux. It runs when a version tag is pushed (git tag v1.0.0 && git push origin v1.0.0)
 # or when you press "Run workflow" on the Actions tab. It never runs on ordinary
-# pushes. A tag also creates a DRAFT release with the files attached; nothing is
-# published until you press the button on GitHub.
+# pushes. A tag also creates a DRAFT release with the installers, a .sha256 beside each
+# and a SHA256SUMS.txt with all of them, and the notes from docs/release-notes/<version>.md;
+# nothing is published until you press the button on GitHub.
 #
 # The version comes from the VERSION file, and a tag must match it.
 
@@ -142,6 +143,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME#v}"
+          # One file with every checksum, so a download can be checked with: shasum -a 256 -c SHA256SUMS.txt
+          (cd dist && cat *.sha256 > SHA256SUMS.txt)
           # Hand-written notes if docs/release-notes/<version>.md exists, otherwise the list of changes GitHub makes
           notes=(--generate-notes)
           if [ -f "docs/release-notes/$version.md" ]; then notes=(--notes-file "docs/release-notes/$version.md"); fi

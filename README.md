@@ -18,6 +18,12 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/V-B0/NovaStar64/releases/latest"><b>Download the latest release</b></a>
+  &nbsp;·&nbsp; installers for macOS, Windows and Linux &nbsp;·&nbsp;
+  <a href="#install">how to install</a>
+</p>
+
+<p align="center">
   <img src="docs/showcase/mm-gameplay.jpg" width="720"
        alt="The Legend of Zelda: Majora's Mask running in the NovaStar64 launcher window">
 </p>
@@ -84,17 +90,23 @@ The project is under active development. Expect bugs and rough edges — see
   the power-on sequence to see what would go wrong, then press Play. Everything you do not
   change follows Settings.
 - **Built-in tools:** a Lua scripting console and a memory viewer.
-- **Cartridge hardware:** EEPROM, SRAM and FlashRAM saves, a Rumble Pak and
-  partial N64DD support. There is no Controller Pak or Transfer Pak.
+- **Cartridge hardware:** EEPROM, SRAM and FlashRAM saves, a Rumble Pak, a
+  Controller Pak (memory card) and partial N64DD support. A Controller Pak is
+  chosen per player in Settings → Controllers or by plugging one into a
+  controller in the Simulator, and is kept in `Saves/` as the game's name with
+  `.mpk`, a 32 KB file other emulators read too. A new one is blank, so the game
+  offers to format it. There is no Transfer Pak.
 - **NTSC and PAL timing.** The video field rate, real-time frame pacing and the
   audio DAC clock are all derived from the ROM's region.
 - **Experimental compute ray tracing** over the rasterised image (Settings →
   Video → *Ray-traced lighting*, or `NOVA64_RT=1`): soft shadows, ambient
   occlusion with one-bounce colour bleeding, reflections on water and metal, and
   point lights. Every object is shadowed toward the light the game lit it with,
-  and accumulated history is kept only where a surface hasn't moved, so shadows
-  settle when the picture is still and never lag when it isn't. Needs Vulkan and
-  high-level graphics emulation. See
+  and the shadows take away only what the game's own lights gave the surface, so
+  an unshadowed pixel is exactly what the game drew and a dim scene stays dim.
+  The HUD is drawn over the traced picture. Accumulated history is kept only where
+  a surface hasn't moved, so shadows settle when the picture is still and never lag
+  when it isn't. Needs Vulkan and high-level graphics emulation. See
   [the ray tracer notes](nova64/NovaGraphics/Renderer/VK/VK_RayTracing_Architecture.md).
 
 ## Screenshots
@@ -446,12 +458,16 @@ diagnostic variables and the failure modes that have already cost time.
   macOS) has had much less use.
 - Controller support has been exercised with a physical controller on macOS and
   with SDL's virtual controllers; rumble motor output has not been verified. The
-  Controller Pak (memory card) is not available.
+  Controller Pak is unit-tested as a file, but none of the three tested games uses
+  one, so it has not been tried in a game that saves to it. The Transfer Pak is not
+  available.
 - The ray tracer is an experimental research feature. It runs on the GPU's
   compute units (MoltenVK has no hardware ray tracing), traces at half
-  resolution, and costs roughly 2 to 4 ms a frame at 720p, growing with the
-  window size. Point lights (torches, fires) are only seen in games that switch
-  positional lighting on, and haven't been tried in a real game yet.
+  resolution, and costs roughly 1 to 4 ms a frame at 720p, growing with the
+  window size. It has been looked at in Super Mario 64 and Ocarina of Time
+  (Majora's Mask only in its menus, where it changes nothing). Point lights
+  (torches, fires) are only seen in games that switch positional lighting on,
+  and haven't been tried in a real game yet.
 - Save states made before rewind was added can't be loaded.
 - The audio plugin's sync calls (`WaitForBuffer`, `SetSyncMode`) are accepted but
   not applied: the sound output never makes the emulator wait, it follows the
