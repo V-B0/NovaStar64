@@ -11,6 +11,7 @@
 
 #include "N64Types.hpp"
 #include "N64Math.hpp"
+#include "RtCamera.hpp"
 #include "../Common/BitUtils.hpp"
 
 #include <cstdint>
@@ -269,6 +270,14 @@ struct GeometryState {
     Matrix4x4 projectionStack[2];
     int projectionStackDepth;
 
+    // Ray tracing: the projection split into the camera's view and a pure perspective (see RtCamera).
+    // Re-derived by GetRtCamera() whenever the projection matrix has changed. rtEyeSpace is set while a
+    // ray tracing consumer is attached, so vertices are brought into eye space only when someone wants it.
+    RtCamera rtCamera;
+    float rtCameraSource[16];
+    bool rtCameraSourceValid = false;
+    bool rtEyeSpace = false;
+
     // Vertex buffer (RSP vertex cache)
     TransformedVertex vertexBuffer[VERTEX_BUFFER_SIZE];
     bool vertexLoaded[VERTEX_BUFFER_SIZE];
@@ -334,6 +343,7 @@ struct GeometryState {
         projectionStackDepth = 0;
         modelViewStack[0] = Matrix4x4::Identity();
         projectionStack[0] = Matrix4x4::Identity();
+        rtCameraSourceValid = false;
         vertexCount = 0;
         std::memset(vertexLoaded, 0, sizeof(vertexLoaded));
         std::memset(vertexGeneration, 0, sizeof(vertexGeneration));
@@ -368,6 +378,38 @@ struct GeometryState {
     uint32_t ResolveAddress(uint32_t segAddr) const {
         uint8_t seg = (segAddr >> 24) & 0x0F;
         return segments[seg] + (segAddr & 0x00FFFFFF);
+    }
+
+    /// The lights the ray tracer follows: the first directional light (the "sun") and, with positional lighting
+    /// on, the brightest point light. -1 when there is none. Vertex lighting (the share each light gave a vertex)
+    /// and the scene submission must agree on this, so both ask here.
+    void RtLights(int& sun, int& local) const {
+        sun = local = -1;
+        const bool positional = (geometryMode & G_POINT_LIGHTING) != 0;
+        float best = 0.0f;
+        for (int l = 0; l < numLights; ++l) {
+            const N64Light& light = lights[l];
+            if (light.ca == 0.0f) {
+                if (sun < 0) sun = l;
+            } else if (positional) {
+                const float lum = light.color[0] + light.color[1] + light.color[2];
+                if (lum >= 0.05f && (local < 0 || lum > best)) {
+                    local = l;
+                    best = lum;
+                }
+            }
+        }
+    }
+
+    /// The camera for ray tracing: the current projection split into view and perspective.
+    const RtCamera& GetRtCamera() {
+        const float* p = &projectionStack[projectionStackDepth].m[0][0];
+        if (!rtCameraSourceValid || std::memcmp(rtCameraSource, p, sizeof(rtCameraSource)) != 0) {
+            std::memcpy(rtCameraSource, p, sizeof(rtCameraSource));
+            rtCamera = RtCamera::Split(p);
+            rtCameraSourceValid = true;
+        }
+        return rtCamera;
     }
 
     /// Recompute combined = modelView * projection (row-vector)

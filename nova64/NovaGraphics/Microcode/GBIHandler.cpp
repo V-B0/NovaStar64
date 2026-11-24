@@ -176,6 +176,16 @@ void GBIHandler::TransformVertexBatch(GeometryState& geo, int startIndex, int co
     bool texGenLinear = (geo.geometryMode & G_TEXTURE_GEN_LINEAR) != 0;
     bool needEyeNormal = lighting || texGen;
 
+    // Ray tracing wants eye space. Games that keep the camera's view in the projection (OoT, MM, most libultra
+    // code) leave modelview positions and normals in world space, so the view is applied here; for SM64, where the
+    // view is in the modelview matrix already, the camera is the identity and nothing is done.
+    const RtCamera* rtCam =
+        (geo.rtEyeSpace && geo.GetRtCamera().perspective && !geo.GetRtCamera().identity) ? &geo.GetRtCamera() : nullptr;
+    // And what each light gave a vertex, for the shadows (TransformedVertex::rtLight).
+    int rtSun = -1, rtLocal = -1;
+    if (geo.rtEyeSpace) geo.RtLights(rtSun, rtLocal);
+    auto luminance = [](float r, float g, float b) { return 0.2126f * r + 0.7152f * g + 0.0722f * b; };
+
     for (int i = 0; i < count; ++i) {
         TransformedVertex& tv = geo.vertexBuffer[(startIndex + i) & VERTEX_BUFFER_MASK];
 
@@ -187,6 +197,7 @@ void GBIHandler::TransformVertexBatch(GeometryState& geo, int startIndex, int co
             tv.worldPos[0] = ox * mvMtx.m[0][0] + oy * mvMtx.m[1][0] + oz * mvMtx.m[2][0] + mvMtx.m[3][0];
             tv.worldPos[1] = ox * mvMtx.m[0][1] + oy * mvMtx.m[1][1] + oz * mvMtx.m[2][1] + mvMtx.m[3][1];
             tv.worldPos[2] = ox * mvMtx.m[0][2] + oy * mvMtx.m[1][2] + oz * mvMtx.m[2][2] + mvMtx.m[3][2];
+            if (rtCam) rtCam->Position(tv.worldPos, tv.worldPos);
         }
 
         // --- MVP transform (row-vector: v_clip = v * Combined) ---
@@ -259,11 +270,13 @@ void GBIHandler::TransformVertexBatch(GeometryState& geo, int startIndex, int co
             tv.eyeNormal[0] = tnx;
             tv.eyeNormal[1] = tny;
             tv.eyeNormal[2] = tnz;
+            if (rtCam) rtCam->Direction(tv.eyeNormal, tv.eyeNormal);
         } else {
             tv.eyeNormal[0] = tv.eyeNormal[1] = tv.eyeNormal[2] = 0.0f;
         }
 
         // --- Lighting ---
+        tv.rtLight[0] = tv.rtLight[1] = tv.rtLight[2] = 0.0f;
         if (lighting) {
             // N64 RSP alternates between primary and secondary light colors
             // for even/odd vertices (dithered flat shading). GLideN64 ref:
@@ -327,6 +340,8 @@ void GBIHandler::TransformVertexBatch(GeometryState& geo, int startIndex, int co
                         lr += lc[0] * intensity;
                         lg += lc[1] * intensity;
                         lb += lc[2] * intensity;
+                        if (l == rtSun) tv.rtLight[1] = luminance(lc[0], lc[1], lc[2]) * intensity;
+                        if (l == rtLocal) tv.rtLight[2] = luminance(lc[0], lc[1], lc[2]) * intensity;
                     }
                 }
             } else {
@@ -339,9 +354,11 @@ void GBIHandler::TransformVertexBatch(GeometryState& geo, int startIndex, int co
                         lr += lc[0] * dot;
                         lg += lc[1] * dot;
                         lb += lc[2] * dot;
+                        if (l == rtSun) tv.rtLight[1] = luminance(lc[0], lc[1], lc[2]) * dot;
                     }
                 }
             }
+            if (geo.rtEyeSpace) tv.rtLight[0] = luminance(lr, lg, lb);
 
             tv.color[0] = std::min(lr, 1.0f);
             tv.color[1] = std::min(lg, 1.0f);
@@ -480,6 +497,7 @@ void GBIHandler::LoadVertices(DListContext& ctx, uint32_t address, int count, in
     // Transform vertices through model-view-projection
     // Uses GeometryState's combined matrix (projection * modelView)
     geo.UpdateCombinedMatrix();
+    geo.rtEyeSpace = ctx.geometryConsumer != nullptr;
     TransformVertexBatch(geo, startIndex, count);
 
     m_verticesLoaded += count;
@@ -1193,6 +1211,9 @@ void GBIHandler::DrawTriangle(DListContext& ctx, int v0, int v1, int v2) {
             }
         }
 
+        // A triangle drawn under an orthographic projection is flat 2D (HUD, text, fades): the world is finished.
+        if (ctx.geometryConsumer && !geo.GetRtCamera().perspective) ctx.geometryConsumer->OverlayBegins();
+
         // Backface culling in screen space (like GLideN64) for numerical stability.
         // NDC-space cross products lose precision for nearly edge-on polygons.
         if (!DEBUG_DISABLE_TRI_REJECT && (geo.geometryMode & (G_CULL_FRONT | G_CULL_BACK)) &&
@@ -1389,14 +1410,21 @@ void GBIHandler::DrawTriangle(DListContext& ctx, int v0, int v1, int v2) {
         // culling (so backfacing triangles are skipped) but uses the original v0/v1/v2 positions rather
         // than clipped sub-triangles, which is correct for BVH construction (ray tracing handles
         // off-screen geometry fine).
-        // Only world geometry is submitted: triangles drawn under an ortho projection (HUD, menu text,
-        // title-screen logo, letterbox bars, fades) live in a different coordinate space. Submitting
-        // them would plant invisible ghost planes in the eye-space BVH that primary rays hit before the
-        // real scene (quarter-screen ghost terms, cutscene characters "covered in shadow"), and would
-        // keep their per-object lights out of the sun average.
-        const bool rtPerspective =
-            std::fabs(ctx.state->geometry.projectionStack[ctx.state->geometry.projectionStackDepth].m[2][3]) > 1e-4f;
-        if (ctx.geometryConsumer && rtPerspective) {
+        // Only world geometry is submitted:
+        //  - Perspective triangles. Those drawn under an ortho projection (HUD, menu text, title-screen logo,
+        //    letterbox bars, fades) live in a different coordinate space; in the eye-space BVH they would be
+        //    invisible ghost planes that primary rays hit before the real scene (quarter-screen ghost terms,
+        //    cutscene characters "covered in shadow"). They also mark where the world ends (see above).
+        //  - Triangles that use the depth buffer. A sky dome, a backdrop, a screen-wide effect or a 3D icon drawn
+        //    over the picture is drawn without it; in the BVH it would be an occluder that shadows the real scene
+        //    (a dome around everything shadows everything).
+        // Positions, normals and lights are in eye space, the space the rays live in. The camera is the
+        // projection split into the view (which games like OoT fold into the projection) and the pure perspective.
+        const RtCamera* rtCam = ctx.geometryConsumer ? &ctx.state->geometry.GetRtCamera() : nullptr;
+        const bool rtPerspective = rtCam && rtCam->perspective;
+        const bool rtDepthBuffered =
+            (ctx.state->geometry.geometryMode & G_ZBUFFER) != 0 && (ctx.state->otherModeL & 0x30u) != 0;
+        if (ctx.geometryConsumer && rtPerspective && rtDepthBuffered) {
             const auto& vb = ctx.state->geometry.vertexBuffer;
             RT::SceneTriangle st{};
             // Eye-space normals for RT: read the value TransformVertexBatch already computed at G_VTX time
@@ -1421,6 +1449,9 @@ void GBIHandler::DrawTriangle(DListContext& ctx, int v0, int v1, int v2) {
                 sv.color[1] = tv.color[1];
                 sv.color[2] = tv.color[2];
                 sv.color[3] = tv.color[3];
+                sv.light[0] = tv.rtLight[0];
+                sv.light[1] = tv.rtLight[1];
+                sv.light[2] = tv.rtLight[2];
             };
             fillV(st.v[0], vb[v0]);
             fillV(st.v[1], vb[v1]);
@@ -1448,60 +1479,45 @@ void GBIHandler::DrawTriangle(DListContext& ctx, int v0, int v1, int v2) {
             RT::SceneLighting lighting;
             if ((ctx.state->geometry.geometryMode & G_LIGHTING) != 0) {
                 const auto& geo = ctx.state->geometry;
-                const bool positional = (geo.geometryMode & G_POINT_LIGHTING) != 0;
-                for (int l = 0; l < geo.numLights; ++l) {
-                    const auto& L = geo.lights[l];
-                    if (L.ca == 0.0f) {
-                        if (lighting.sun.valid) continue;
-                        lighting.sun.valid = true;
-                        for (int k = 0; k < 3; ++k) {
-                            lighting.sun.vec[k] = L.direction[k];
-                            lighting.sun.color[k] = L.color[k];
-                        }
-                    } else if (positional) {
-                        // The brightest point light stands for them all.
-                        const float lum = L.color[0] + L.color[1] + L.color[2];
-                        if (lum < 0.05f) continue;
-                        if (lighting.local.valid &&
-                            lum <= lighting.local.color[0] + lighting.local.color[1] + lighting.local.color[2])
-                            continue;
-                        lighting.local.valid = true;
-                        lighting.local.point = true;
-                        lighting.local.la = L.la;
-                        lighting.local.qa = L.qa;
-                        for (int k = 0; k < 3; ++k) {
-                            lighting.local.vec[k] = L.position[k];
-                            lighting.local.color[k] = L.color[k];
-                        }
-                    }
+                int sun, local;
+                geo.RtLights(sun, local);
+                if (sun >= 0) {
+                    const auto& L = geo.lights[sun];
+                    lighting.sun.valid = true;
+                    rtCam->Direction(L.direction, lighting.sun.vec);
+                    for (int k = 0; k < 3; ++k) lighting.sun.color[k] = L.color[k];
                 }
+                if (local >= 0) {
+                    // The brightest point light stands for them all.
+                    const auto& L = geo.lights[local];
+                    lighting.local.valid = true;
+                    lighting.local.point = true;
+                    lighting.local.la = L.la;
+                    lighting.local.qa = L.qa;
+                    rtCam->Position(L.position, lighting.local.vec);
+                    for (int k = 0; k < 3; ++k) lighting.local.color[k] = L.color[k];
+                }
+                // The ambient light, after the directional ones; its luminance is what a shadowed surface keeps.
+                const float* amb = geo.lights[geo.numLights].color;
+                st.ambient = 0.2126f * amb[0] + 0.7152f * amb[1] + 0.0722f * amb[2];
             }
+            // The camera: the pure perspective (not the matrix the RSP uses, which has the view folded in for
+            // some games) and the matching viewport. Primary rays must invert the same screen mapping the raster
+            // uses, or on non-fullscreen viewports (title screen, letterboxed cutscenes) the RT terms appear
+            // scaled/offset against the raster (ghost images, misplaced shadows). Units are N64 framebuffer
+            // pixels (320x240-class). The consumer keeps the camera most triangles are drawn with.
+            const auto& vp = ctx.state->geometry.viewport;
+            const float vpn[4] = {vp.scaleX, vp.transX, vp.scaleY, vp.transY};
+            ctx.geometryConsumer->SetCamera(rtCam->persp, vpn);
             ctx.geometryConsumer->SetLighting(lighting);
             ctx.geometryConsumer->SubmitTriangle(st);
 
-            // Capture the active EYE->CLIP projection for compute-RT primary rays.
-            // Only perspective projections (z contributes to clip-w, m[2][3]!=0) —
-            // skips the HUD/2D ortho matrices. Last perspective one wins (the world).
-            const auto& P = ctx.state->geometry.projectionStack[ctx.state->geometry.projectionStackDepth];
-            if (std::fabs(P.m[2][3]) > 1e-4f) {
-                float pj[16];
-                for (int r = 0; r < 4; ++r)
-                    for (int c = 0; c < 4; ++c) pj[r * 4 + c] = P.m[r][c];
-                ctx.geometryConsumer->SetCamera(pj);
-                // The matching viewport: RT primary rays must invert the same screen mapping the raster uses,
-                // or on non-fullscreen viewports (title screen, letterboxed cutscenes) the RT terms appear
-                // scaled/offset against the raster (ghost images, misplaced shadows). Units are N64 framebuffer
-                // pixels (320x240-class).
-                const auto& vp = ctx.state->geometry.viewport;
-                float vpn[4] = {vp.scaleX, vp.transX, vp.scaleY, vp.transY};
-                ctx.geometryConsumer->SetViewport(vpn);
-            }
-
             // (The lights were captured above, before the triangle was submitted.)
             // The sun is the first directional light, not an average of the directional lights. N64 light
-            // directions are stored in eye (camera) space (the RSP dots them directly against the eye-space
-            // vertex normal, see the lighting loop above) and the RT scene is eye-space too (worldPos =
-            // objPos x MV), so the direction goes through verbatim. OOT/MM configure exactly two directional
+            // directions are in modelview space (the RSP dots them directly against the vertex normal
+            // transformed by the modelview matrix, see the lighting loop above): eye space for SM64, world
+            // space for games that keep the view in the projection (OoT, MM). They go through the camera
+            // (rtCam) into the eye space the RT scene lives in, unchanged for SM64. OOT/MM configure exactly two directional
             // lights per frame with light2Dir = -light1Dir (Environment_Update, z_kankyo.c): a key + fill
             // pair. Averaging those nearly cancels to a meaningless vector, so the first directional light
             // is the one shadow rays go toward.

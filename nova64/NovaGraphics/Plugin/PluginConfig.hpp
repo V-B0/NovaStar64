@@ -134,6 +134,9 @@ struct PluginConfig {
 
     // --- Compute ray tracing (MoltenVK hybrid shadows/lighting/reflections) ---
     bool rayTracing = false;
+    /// How much stronger than the game's own lighting the ray-traced shadows and occlusion are, in percent:
+    /// 100 is faithful, up to 400.
+    int rayTracingExaggeration = 100;
 
     // --- Aspect ratio ---
     AspectRatio aspectRatio = AspectRatio::Native4_3;

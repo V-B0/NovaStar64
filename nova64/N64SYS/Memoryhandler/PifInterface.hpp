@@ -9,6 +9,7 @@
 #include "../Savetypes/Eeprom.hpp"
 #include <cstdint>
 #include <array>
+#include "ControllerPak.hpp"
 #include <string>
 #include <memory>
 #include <functional>
@@ -199,23 +200,8 @@ private:
     // Controller input handling
     void update_controller_inputs();
 
-    // Controller Pak (memory card) emulation
-    class ControllerPak {
-    public:
-        ControllerPak();
-
-        bool read(uint32_t address, uint8_t& value);
-        bool write(uint32_t address, uint8_t value);
-        [[nodiscard]] bool is_present() const { return m_present; }
-        void set_present(bool present) { m_present = present; }
-
-    private:
-        std::array<uint8_t, 0x8000> m_data{}; // 32KB controller pak
-        bool m_present = false;
-        [[maybe_unused]] bool m_formatted = false;
-        [[maybe_unused]] uint16_t m_crc;
-    };
-
+    // Controller Paks (memory cards), one per player, each in a file named after the game (see PakPath).
+    [[nodiscard]] std::string PakPath(int channel) const;
     std::array<ControllerPak, 4> m_controller_paks;
 
     // Byte swapping (N64 is big-endian)

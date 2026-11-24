@@ -129,6 +129,7 @@ void NovaLauncher::SaveGraphicsSettings() {
     onDisk.internalResScale = m_gfx.internalResScale;
     onDisk.aspectRatio = m_gfx.aspectRatio;
     onDisk.rayTracing = m_gfx.rayTracing;
+    onDisk.rayTracingExaggeration = m_gfx.rayTracingExaggeration;
     onDisk.backendType = m_gfx.backendType;
     onDisk.enableMipmaps = m_gfx.enableMipmaps;
     onDisk.hiResTexEnabled = m_gfx.hiResTexEnabled;
@@ -283,7 +284,7 @@ void NovaLauncher::RenderControllerSettingsWidget() {
     auto& gamepads = Gamepads::Instance();
     const std::vector<ConnectedPad> pads = gamepads.List();
 
-    static const char* kAccessories[] = {"Automatic", "Nothing", "Rumble Pak"};
+    static const char* kAccessories[] = {"Automatic", "Nothing", "Rumble Pak", "Controller Pak"};
     static const char* kPlayerNames[] = {"Player 1", "Player 2", "Player 3", "Player 4"};
     if (ImGui::BeginTable("PadPlayers", 4, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
         ImGui::TableSetupColumn("Player", ImGuiTableColumnFlags_WidthFixed, 60 * 1.4f);
@@ -340,7 +341,7 @@ void NovaLauncher::RenderControllerSettingsWidget() {
             ImGui::PushID(1000 + p);
             int accessory = static_cast<int>(m_padSettings.accessory[p]);
             ImGui::SetNextItemWidth(-1);
-            if (ImGui::Combo("##accessory", &accessory, kAccessories, 3)) {
+            if (ImGui::Combo("##accessory", &accessory, kAccessories, 4)) {
                 m_padSettings.accessory[p] = static_cast<Accessory>(accessory);
                 SaveControllerSettings();
             }

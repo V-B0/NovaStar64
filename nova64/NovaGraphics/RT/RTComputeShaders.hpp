@@ -16,10 +16,10 @@
  *   pixel's temporal history builds. Writes:
  *     • lit  (rgba8)   — rgb = metal reflection color × mix (additive extras),
  *                        a = light indices (sun | point << 4; 15 = none)
- *     • shd  (rgba8)   — rgb = interpolated baked vertex shade at the hit
- *                        (the N64's own lighting result), a = lit flag.
- *                        Used by the composite to divide the baked lighting
- *                        back out of the raster (de-lighting).
+ *     • shd  (rgba16f) — rgb = the RSP's lighting at the hit (the whole term
+ *                        before its clamp to 1, the sun's share, the point
+ *                        light's share; luminance), a = 0 when the surface was
+ *                        not lit by the RSP, else 1 + the ambient light.
  *     • occ  (rgba8)   — r = shadow visibility, g = raw AO, b = reflection mix,
  *                        a = hit mask
  *     • gbuf (rgba16f) — rgb = smooth eye-space shading normal (interpolated
@@ -32,17 +32,20 @@
  *   two frames-in-flight ping-pong as history storage). Writes hist
  *   (r = shadow, g = AO, b = point-light visibility, a = history length / 64).
  *
- *   Pass 3 — COMPOSITE (kRTCompositeSrc, full res): DE-LIGHT + RELIGHT.
- *   This is the key to matching sm64rt/RT64: those mods patch the game to
- *   output raw albedo and replace all lighting. We can't patch the ROM, but we
- *   know the baked shade at every pixel (shd), so:
- *     albedo = raster / max(shade, ε)                  — remove N64 lighting
- *     final  = albedo × (ambient·AO + (1−ambient)·sun·NdotL·shadow)
- *              + specular + reflections                 — RT64 relight
- *   Unlit geometry (sky, effects — no vertex normals) passes through untouched.
+ *   Pass 3 — COMPOSITE (kRTCompositeSrc, full res): the game's own lighting,
+ *   with its shadows. The RSP lit every vertex as
+ *     shade = ambient + sun·N·L + point light + other lights
+ *   and the raster is texture × shade. The trace pass reads those terms back at
+ *   the hit (shd), so a shadowed surface can lose exactly the part the shadow
+ *   takes away, whatever the game's lights were (a noon sun, a dim moon, a
+ *   torch), and an unshadowed pixel is left exactly as the game drew it:
+ *     final = raster × (shade − sun·(1−shadow) − point·(1−vis) − ambient·(1−AO)) / shade
+ *   Surfaces the RSP did not light (vertex-coloured art, water) have no terms to
+ *   go by; they get the same ratio for an assumed ambient + sun lighting.
+ *   Sky, effects and anything the BVH does not hold pass through untouched.
  *
- * Modeled on RT64 (Lights.hlsli disk sampling, DirectRayGen.hlsl temporal
- * accumulation, ComposePS.hlsl compose: albedo × (direct + indirect)).
+ * Shadows, ambient occlusion, bounce colour and point-light shadows follow RT64
+ * (Lights.hlsli disk sampling, DirectRayGen.hlsl temporal accumulation).
  *
  * Layout contract (must match RTBVH.hpp / RTUBOData in VKComputeRaytracer.hpp):
  *   BVHNode = 32 bytes : vec3 aabbMin; uint leftFirst; vec3 aabbMax; uint triCount;
@@ -71,7 +74,8 @@ struct RTTri {
     vec4 v0; vec4 v1; vec4 v2;
     vec4 n0; vec4 n1; vec4 n2;
     vec4 c0; vec4 c1; vec4 c2;
-    uvec4 mat;            // mat.x = flags
+    uvec4 mat;            // mat.x = flags, mat.y = light indices, mat.z = ambient light (float bits)
+    // The fourth lanes carry the RSP lighting of each vertex: v.w = whole term, n.w = sun share, c.w = point share.
 };
 
 layout(std140, binding = 0) uniform UBO {
@@ -82,24 +86,26 @@ layout(std140, binding = 0) uniform UBO {
     vec4  viewport;   // N64 viewport {scaleX, transX, scaleY, transY}
     vec4  extra;      // x=history cap/64 (unused here), y=exposure (unused here), z=max shadow rays, w=max AO/GI rays
     mat4  proj;       // eye -> clip (forward; raster-depth prediction)
-    vec4  misc;       // x = scene AABB diagonal, y = previous RT frame's diagonal
+    vec4  misc;       // x = scene AABB diagonal, y = previous RT frame's diagonal, zw = N64 frame buffer size
     uvec4 dims;       // x=FULL width y=FULL height z=nodeCount w=flags
     vec4  lights[30]; // light table: [2i] = {direction toward light | position, la}, [2i+1] = {rgb, qa}
 } u;
 
-// Window pixel -> NDC through the N64 viewport (screen = ndc*scale + trans, fb
-// units, 320×240-class; scaleY is negative = y-flip). Fullscreen viewports
-// reduce to the plain 2u-1 mapping, but title screens / letterboxed cutscenes
-// use partial viewports — ignoring them offsets/scales every RT term against
-// the raster (ghost images, misplaced shadows).
+// Window pixel -> NDC through the N64 viewport (screen = ndc*scale + trans, in
+// the pixels of the N64 frame buffer, misc.zw, usually 320×240; scaleY is
+// negative = y-flip). Fullscreen viewports reduce to the plain 2u-1 mapping, but
+// title screens / letterboxed cutscenes use partial viewports — ignoring them
+// offsets/scales every RT term against the raster (ghost images, misplaced
+// shadows).
 vec2 PixelToNdc(vec2 uv) {
+    vec2 fbSize = (u.misc.z >= 1.0 && u.misc.w >= 1.0) ? u.misc.zw : vec2(320.0, 240.0);
     vec2 scale = vec2(u.viewport.x, u.viewport.z);
     vec2 trans = vec2(u.viewport.y, u.viewport.w);
     if (abs(scale.x) < 1.0 || abs(scale.y) < 1.0) {  // unset → fullscreen
-        scale = vec2(160.0, -120.0);
-        trans = vec2(160.0,  120.0);
+        scale = vec2(0.5 * fbSize.x, -0.5 * fbSize.y);
+        trans = 0.5 * fbSize;
     }
-    vec2 fb = uv * vec2(320.0, 240.0);
+    vec2 fb = uv * fbSize;
     return (fb - trans) / scale;
 }
 
@@ -108,7 +114,7 @@ layout(std430, binding = 2) readonly buffer Tris  { RTTri  tris[];  };
 layout(rgba8,  binding = 3) uniform writeonly image2D litImg;   // rgb=refl extras
 layout(rgba8,  binding = 4) uniform writeonly image2D occImg;   // r=shadow g=ao b=reflMix a=hit
 layout(rgba16f,binding = 5) uniform writeonly image2D gbufImg;  // rgb=normal a=depth
-layout(rgba8,  binding = 6) uniform writeonly image2D shdImg;   // rgb=baked shade a=litFlag
+layout(rgba16f,binding = 6) uniform writeonly image2D shdImg;   // rgb=RSP lighting terms a=0 | 1+ambient
 layout(rgba8,  binding = 7) uniform writeonly image2D giImg;    // rgb=raw indirect irradiance a=point-light visibility
 layout(rgba8,  binding = 8) uniform readonly  image2D prevHistImg;  // last frame's hist (a = length/64)
 layout(rgba16f,binding = 9) uniform readonly  image2D prevGbufImg;  // last frame's gbuf
@@ -121,8 +127,8 @@ const uint RT_F_DEBUG       = 8u;
 const uint RT_MAT_TRANSLUCENT = 1u;   // blended (water): hit, never occlude
 const uint RT_MAT_REFLECTIVE  = 2u;   // env-mapped metal
 const uint RT_MAT_CUTOUT      = 4u;   // billboard: invisible to all rays
-const uint RT_MAT_USES_SHADE  = 8u;   // combiner's final color multiplicatively
-                                       // references SHADE — gates de-light
+const uint RT_MAT_USES_SHADE  = 8u;   // combiner's final color multiplicatively references SHADE
+const uint RT_MAT_LIT         = 16u;  // shade is the RSP's lighting and the combiner uses it
 
 const float T_MIN = 1e-3;
 const float T_MAX = 1e30;
@@ -292,7 +298,7 @@ vec3 gatherIndirect(vec3 pos, vec3 n, uint skipTri, float aoDist, float tmin,
             irr += kSky;
         }
     }
-    aoOut = 1.0 - (occ / float(K)) * 0.60;
+    aoOut = 1.0 - (occ / float(K)) * 0.85;
     return min(irr / float(K), vec3(1.5));
 }
 
@@ -309,7 +315,7 @@ void main() {
     float reflMix   = 0.0;
     float hitMask   = 0.0;
     vec4  gOut      = vec4(0.0, 0.0, 1.0, -1.0);
-    vec4  shdOut    = vec4(1.0, 1.0, 1.0, 0.0);   // shade=1 (no de-light), unlit
+    vec4  shdOut    = vec4(0.0);                  // no RSP lighting terms
     vec3  irrOut    = vec3(1.0);                  // neutral indirect
     float localVis  = 1.0;                        // point-light visibility
     float packedLights = 1.0;                     // light indices (both "none"): 0xFF/255
@@ -342,29 +348,19 @@ void main() {
         ns = isLit ? normalize(ns) : fn;
         if (dot(ns, rd) > 0.0) ns = -ns;
 
-        // Baked vertex shade at the hit — the N64's own lighting output, which
-        // the composite divides out of the raster to recover raw albedo.
-        //
-        // TRANSLUCENT hits (water/glass — cutouts never reach here): the pixel
-        // blends surface and background, so de-lighting with the surface's
-        // shade is wrong. Force shade=1 (no de-light) + unlit path: shadow
-        // modulation and reflections only.
-        //
-        // shdOut.a gates de-light in composite, so it must answer "does this
-        // triangle's RASTER COLOR actually depend on shade" (RT_MAT_USES_SHADE,
-        // decoded from the real RDP combine mode) — NOT "is ns a valid smooth
-        // normal" (isLit, above). Those are different questions: a surface can
-        // be dynamically lit (isLit) yet have a combiner that never reads
-        // shade (pure PRIMITIVE/ENVIRONMENT color, env-mapped chrome), where
-        // de-lighting would divide by a value the raster never used; equally,
-        // an unlit (no RSP lighting) surface using raw per-vertex colors
-        // multiplicatively IS a valid de-light candidate. isLit still governs
-        // the smooth-vs-geometric normal choice above — that's unrelated.
+        // The RSP's own lighting at the hit, read back so the composite can take away only what a shadow
+        // removes: the whole lighting term before its clamp to 1, the sun's share of it and the point light's
+        // (luminance, interpolated like the vertex colour was), and the ambient light. Only for triangles the
+        // RSP lit and whose combiner uses the shade (RT_MAT_LIT); translucent hits (water, glass) blend the
+        // surface with what is behind it, so their pixel is not "texture x shade" and they take the unlit path.
         bool translucentHit = (tri.mat.x & RT_MAT_TRANSLUCENT) != 0u;
-        bool usesShade = (tri.mat.x & RT_MAT_USES_SHADE) != 0u;
-        vec3 shade = h.bary.x * tri.c0.rgb + h.bary.y * tri.c1.rgb + h.bary.z * tri.c2.rgb;
-        shdOut = translucentHit ? vec4(1.0, 1.0, 1.0, 0.0)
-                                : vec4(shade, usesShade ? 1.0 : 0.0);
+        bool rspLit = (tri.mat.x & RT_MAT_LIT) != 0u && !translucentHit;
+        if (rspLit) {
+            float wholeL = h.bary.x * tri.v0.w + h.bary.y * tri.v1.w + h.bary.z * tri.v2.w;
+            float sunL   = h.bary.x * tri.n0.w + h.bary.y * tri.n1.w + h.bary.z * tri.n2.w;
+            float localL = h.bary.x * tri.c0.w + h.bary.y * tri.c1.w + h.bary.z * tri.c2.w;
+            shdOut = vec4(wholeL, sunL, localL, 1.0 + uintBitsToFloat(tri.mat.z));
+        }
 
         float sceneDiag = max(length(nodes[0].aabbMax - nodes[0].aabbMin), 1e-3);
 
@@ -643,13 +639,14 @@ layout(std140, binding = 0) uniform UBO {
 
 // Window pixel -> NDC through the N64 viewport (see trace shader).
 vec2 PixelToNdc(vec2 uv) {
+    vec2 fbSize = (u.misc.z >= 1.0 && u.misc.w >= 1.0) ? u.misc.zw : vec2(320.0, 240.0);
     vec2 scale = vec2(u.viewport.x, u.viewport.z);
     vec2 trans = vec2(u.viewport.y, u.viewport.w);
     if (abs(scale.x) < 1.0 || abs(scale.y) < 1.0) {
-        scale = vec2(160.0, -120.0);
-        trans = vec2(160.0,  120.0);
+        scale = vec2(0.5 * fbSize.x, -0.5 * fbSize.y);
+        trans = 0.5 * fbSize;
     }
-    vec2 fb = uv * vec2(320.0, 240.0);
+    vec2 fb = uv * fbSize;
     return (fb - trans) / scale;
 }
 
@@ -658,7 +655,7 @@ layout(rgba8,  binding = 2) uniform readonly  image2D litImg;    // half: refl e
 layout(rgba8,  binding = 3) uniform readonly  image2D occImg;    // half: b=reflMix a=hit
 layout(rgba8,  binding = 4) uniform readonly  image2D histImg;   // half: r=shadow g=ao
 layout(rgba16f,binding = 5) uniform readonly  image2D gbufImg;   // half: rgb=normal
-layout(rgba8,  binding = 6) uniform readonly  image2D shdImg;    // half: rgb=shade a=lit
+layout(rgba16f,binding = 6) uniform readonly  image2D shdImg;    // half: rgb=RSP lighting terms a=0 | 1+ambient
 layout(rgba8,  binding = 7) uniform readonly  image2D giHistImg; // half: accumulated irr
 layout(rgba8,  binding = 8) uniform writeonly image2D outImg;
 layout(binding = 9) uniform sampler2D depthTex;                  // full-res raster depth
@@ -707,8 +704,8 @@ void main() {
     }
     uint sunIdx = packedLights & 15u;
     uint locIdx = (packedLights >> 4) & 15u;
-    float shadow = 0.0, ao = 0.0, reflMix = 0.0, litW = 0.0, wSum = 0.0, localVis = 0.0;
-    vec3  extras = vec3(0.0), nrm = vec3(0.0), shade = vec3(0.0), irr = vec3(0.0);
+    float shadow = 0.0, ao = 0.0, reflMix = 0.0, litW = 0.0, wSum = 0.0, localVis = 0.0, ambient = 0.0;
+    vec3  extras = vec3(0.0), nrm = vec3(0.0), terms = vec3(0.0), irr = vec3(0.0);
     for (int k = 0; k < 4; ++k) {
         float wgt = tW[k] * exp(-abs(tGbuf[k].w - refDepth) * 20.0);
         if (wgt <= 1e-4) continue;
@@ -720,15 +717,22 @@ void main() {
         ao      += hs.g * wgt;
         localVis += hs.b * wgt;
         reflMix += tOcc[k].b * wgt;
-        litW    += sh.a * wgt;
-        shade   += sh.rgb * wgt;
+        // The RSP lighting terms only exist where the RSP lit the surface (sh.a > 0): average those taps alone.
+        float lit = (sh.a > 0.5) ? wgt : 0.0;
+        litW    += lit;
+        terms   += sh.rgb * lit;
+        ambient += max(sh.a - 1.0, 0.0) * lit;
         extras  += imageLoad(litImg, p).rgb * wgt;
         irr     += imageLoad(giHistImg, p).rgb * wgt;
         nrm     += tGbuf[k].xyz * wgt;
         wSum    += wgt;
     }
 
+    // The assumed lighting for surfaces the RSP did not light: this share of ambient (the rest is the sun).
     float ambientL = clamp(u.ambient.w, 0.0, 1.0);
+    // Exaggeration (u.extra.y, 1 = the game's own lighting): how much further than the game's lights a shadow or an
+    // occluded corner is pushed. Visibility 1 stays 1; 0 stays 0; the dark end is stretched.
+    float exag = max(u.extra.y, 1.0);
 
     // View ray for this pixel (shared by the depth test, eye light, specular).
     vec2 vndc = PixelToNdc((vec2(pix) + 0.5) / vec2(u.dims.xy));
@@ -760,99 +764,72 @@ void main() {
     }
 
     vec3 outColor;
+    vec3 n = (dot(nrm, nrm) > 1e-6) ? normalize(nrm) : vec3(0.0, 0.0, 1.0);
     if (wSum < 1e-3 || covered) {
         outColor = ras;             // no geometry here / raster surface closer
     } else if (litW < wSum * 0.5) {
-        // Unlit geometry (vertex-colored art, billboards, water): no de-light,
-        // no NdotL — shadows cast ONTO it still land, and water's reflection
-        // extras composite here. CAPPED AT 1: this path may only darken.
-        // Exposure here would brighten the background seen through billboard
-        // transparency, drawing a glowing quad around every sprite.
+        // Surfaces the RSP did not light (vertex-coloured art, water): there are no lighting terms to take a
+        // shadow out of, so assume the usual lighting, ambient plus a wrapped sun, and apply the same ratio:
+        // the surface keeps its ambient (occluded by AO) and loses the sun's share where it is shadowed. A
+        // surface turned away from the sun has no sun to lose, so it shows no shadow. Nothing is added, so
+        // what the game drew is only ever darkened.
         float inv = 1.0 / wSum;
         shadow *= inv; ao *= inv; reflMix *= inv; extras *= inv;
-        float mod = min((ambientL * ao + (1.0 - ambientL) * shadow) * u.extra.y, 1.0);
-        dbgTerm  = vec3(mod);
-        outColor = ras * mod * (1.0 - reflMix) + extras;
+        shadow = clamp(1.0 - (1.0 - shadow) * exag, 0.0, 1.0);
+        ao     = clamp(1.0 - (1.0 - ao) * exag, 0.0, 1.0);
+        float sunSize = u.lightDir.w;
+        vec3  sunVec  = (sunIdx != 15u) ? u.lights[sunIdx * 2u].xyz : u.lightDir.xyz;
+        bool  validLight = ((flags & RT_F_SHADOWS) != 0u) && (sunSize > 1e-4) && (dot(sunVec, sunVec) > 1e-6);
+        float sunShare = validLight ? (1.0 - ambientL) * clamp((dot(n, normalize(sunVec)) + 0.4) / 1.4, 0.0, 1.0) : 0.0;
+        float ratio = (ambientL * ao + sunShare * shadow) / max(ambientL + sunShare, 1e-3);
+        dbgTerm  = vec3(ratio);
+        outColor = ras * ratio * (1.0 - reflMix) + extras;
     } else {
-        float inv = 1.0 / wSum;
-        shadow *= inv; ao *= inv; reflMix *= inv; extras *= inv; shade *= inv; localVis *= inv;
+        // The RSP's own lighting: shade = ambient + sun + point light + others, all luminance. The shadows take
+        // away their share of it: the sun's where the sun is blocked, the point light's where it is, the
+        // ambient's where the sky is occluded. Dividing by the shade the raster used (clamped to 1, like the
+        // RDP's) turns that into a factor on the raster, so an unshadowed pixel is exactly what the game drew.
+        float inv  = 1.0 / wSum;
+        float invL = 1.0 / litW;
+        shadow *= inv; ao *= inv; reflMix *= inv; extras *= inv; localVis *= inv;
         irr = irr * inv * 1.5;   // decode the ×0.66 rgba8 packing (1.0 = neutral)
-        vec3 n = (dot(nrm, nrm) > 1e-6) ? normalize(nrm) : vec3(0.0, 0.0, 1.0);
+        terms *= invL;
+        float ambPart = ambient * invL;
 
-        // ── DE-LIGHT: divide the N64's baked lighting brightness back out ────
-        // raster ≈ texture × shade. Divide by the shade's MAX COMPONENT: SM64
-        // bakes MATERIAL COLORS into its lights, so per-channel bleaches hue
-        // and LUMINANCE over-brightens saturated materials (a blue shade's
-        // luma is tiny → blown out). Max-component removes brightness, keeps
-        // hue, and can't exceed 1 for the dominant channel. Tight clamp.
-        //
-        // FADE GUARD: games animate fades by darkening the shade toward zero
-        // (title-screen head pop-in). De-lighting a fading surface UNDOES the
-        // fade and washes it gray — so the de-light itself fades out as the
-        // shade gets very dark, leaving the game's intended dark look.
-        float shadeM  = max(max(shade.r, shade.g), max(shade.b, 0.10));
-        float dlAmt   = smoothstep(0.10, 0.30, shadeM);
-        vec3  albedo  = clamp(mix(ras, ras / shadeM, dlAmt), 0.0, 1.2);
+        float whole = terms.x, sunPart = terms.y, localPart = terms.z;
+        // Stretch the shadows and the occlusion; and where the game gives the sun only a sliver of a surface's
+        // light (ambient-lit scenes), let a sun-facing surface lose a share that grows with the exaggeration.
+        shadow   = clamp(1.0 - (1.0 - shadow) * exag, 0.0, 1.0);
+        localVis = clamp(1.0 - (1.0 - localVis) * exag, 0.0, 1.0);
+        ao       = clamp(1.0 - (1.0 - ao) * exag, 0.0, 1.0);
+        if (sunPart > 0.02 * whole) sunPart = max(sunPart, 0.15 * (exag - 1.0) * whole);
+        float lit0  = min(whole, 1.0);
+        // The ambient light is traced: its visibility is the occlusion (AO) blended with the brightness of what
+        // the hemisphere rays saw (sky where they escaped, a lit or dark surface where they hit), so a surface
+        // beside a bright wall gains light and one in a dark nook loses it.
+        const vec3 kSkyLum = vec3(0.94, 0.98, 1.06);
+        const vec3 kLumaW = vec3(0.2126, 0.7152, 0.0722);
+        float bounceVis = clamp(1.0 - (1.0 - dot(irr, kLumaW) / dot(kSkyLum, kLumaW)) * exag, 0.0, 1.3);
+        float ambVis = mix(ao, bounceVis, 0.5);
+        float lit1  = clamp(whole - sunPart * (1.0 - shadow) - localPart * (1.0 - localVis) - ambPart * (1.0 - ambVis),
+                            0.0, 1.0);
+        float ratio = (lit0 > 1e-3) ? lit1 / lit0 : 1.0;
+        // A fading or nearly black surface has no light worth dividing by (games fade by darkening the shade).
+        ratio = mix(1.0, ratio, smoothstep(0.03, 0.12, lit0));
+        dbgTerm = vec3(ratio);
 
-        // ── RELIGHT (RT64 model: albedo × (indirect + direct)) ───────────────
-        // The same per-object light the trace shadowed toward.
-        vec3  sunVec     = (sunIdx != 15u) ? u.lights[sunIdx * 2u].xyz : u.lightDir.xyz;
-        float sunSize    = u.lightDir.w;
-        bool  validLight = ((flags & RT_F_SHADOWS) != 0u)
-                        && (sunSize > 1e-4)
-                        && (dot(sunVec, sunVec) > 1e-6);
-        float NdotLw = 1.0;
-        vec3  sunCol = vec3(1.0);
-        vec3  L      = vec3(0.0, 1.0, 0.0);
-        if (validLight) {
-            L = normalize(sunVec);
-            // Wrap diffuse: soft terminator so low-poly models don't band.
-            NdotLw = clamp((dot(n, L) + 0.4) / 1.4, 0.0, 1.0);
-            sunCol = clamp(u.lightColor.rgb, 0.0, 1.0);
-            if (dot(sunCol, sunCol) < 1e-4) sunCol = vec3(1.0);
-        }
+        // Colour bleeding: the bounce light that reached the ambient part, as a tint only (its brightness is
+        // already in AO). A sky-lit surface has irr = the sky colour, which is no tint at all.
+        const vec3 kSky = vec3(0.94, 0.98, 1.06);
+        const vec3 kLuma = vec3(0.2126, 0.7152, 0.0722);
+        vec3 chroma = irr / kSky;
+        chroma /= max(dot(chroma, kLuma), 1e-3);
+        float ambShare = clamp(ambPart / max(whole, 1e-3), 0.0, 1.0);
+        vec3 tint = mix(vec3(1.0), clamp(chroma, 0.5, 1.6), 0.6 * ambShare);
 
-        // Light budget sums to ≤ 1 (then exposure scales it):
-        //   indirect — one-bounce GI irradiance (sky + color bleeding from
-        //   nearby surfaces) scaled by AO, 70% of the ambient share; eye fill
-        //   (RT64's camera light) the other 30%;
-        //   direct — the rest, warm sun tint, shadowed.
-        const vec3 kSunTint = vec3(1.06, 1.00, 0.90);
-        const vec3 kSkyTint = vec3(0.94, 0.98, 1.06);
-        float eyeF     = max(dot(n, -rd), 0.0);
-        vec3  indirect = ambientL * (0.7 * ao * irr + 0.3 * eyeF * kSkyTint);
-        vec3  direct   = (1.0 - ambientL) * NdotLw * shadow * sunCol * kSunTint;
-        // Point light (torch, fire, fairy): its colour, falloff and shadow. The
-        // falloff is the RSP's own: distance weights z twice, and
-        // D = 1 + (2*la*d + qa*d^2/8) / 65536, so the light reaches as far as the
-        // game intended and no further.
-        vec3 localTerm = vec3(0.0);
-        if (locIdx != 15u && (flags & RT_F_SHADOWS) != 0u) {
-            vec4  pa = u.lights[locIdx * 2u];
-            vec4  pb = u.lights[locIdx * 2u + 1u];
-            vec3  ePos = rd * (refDepth * max(u.misc.x, 1e-3));   // this surface, eye space
-            vec3  toL  = pa.xyz - ePos;
-            float dRsp = floor(sqrt(toL.x * toL.x + toL.y * toL.y + 2.0 * toL.z * toL.z));
-            float atten = 1.0 / (1.0 + (dRsp * pa.w * 2.0 + dRsp * dRsp * pb.w / 8.0) / 65536.0);
-            float ndl  = max(dot(n, normalize(toL)), 0.0);
-            localTerm  = pb.rgb * (ndl * atten * localVis);
-        }
-        vec3  lightTerm = (indirect + direct + localTerm) * u.extra.y;
-        dbgTerm = lightTerm;
-
-        // Specular from the denoised shadow term, tinted like the diffuse.
-        float spec = 0.0;
-        if (validLight) {
-            vec3 H = normalize(L - rd);
-            spec = pow(max(dot(n, H), 0.0), 32.0) * 0.22
-                 * max(dot(n, L), 0.0) * shadow;
-        }
-
-        outColor = albedo * lightTerm * (1.0 - reflMix)
-                 + extras + spec * sunCol;
-
-        if ((flags & RT_F_DEBUG) != 0u) outColor = n * 0.5 + 0.5;
+        outColor = ras * ratio * tint * (1.0 - reflMix) + extras;
     }
+    if ((flags & RT_F_DEBUG) != 0u && wSum >= 1e-3 && !covered) outColor = n * 0.5 + 0.5;
 
     // Term-only view (NOVA64_RT_DEBUG=2): shows exactly what the RT lighting
     // term contains spatially — misalignment/ghosting bugs are obvious here.

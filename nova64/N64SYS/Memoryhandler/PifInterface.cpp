@@ -6,6 +6,7 @@
 #include "PifInterface.hpp"
 #include "../StateArchive.hpp"
 #include "../MainSYS.hpp"
+#include "../N64Rom.hpp"
 #include "../MIPSY/Register.hpp"
 #include "../MIPSY/Systiming.hpp"
 #include "../MIPSY/Vmem.hpp"
@@ -448,30 +449,26 @@ uint8_t calculate_mempak_crc(const uint8_t* data) {
 }
 } // namespace
 
-PifRamHandler::ControllerPak::ControllerPak() {
-    m_data.fill(0);
-    m_present = false; // No controller pak by default
-}
-
-bool PifRamHandler::ControllerPak::read(uint32_t address, uint8_t& value) {
-    if (address < m_data.size()) {
-        value = m_data[address];
-        return true;
+// The file of a player's Controller Pak: Saves/<game name>.mpk for player 1, "<game name> (player 2).mpk" and so on.
+std::string PifRamHandler::PakPath(int channel) const {
+    std::string name = "game";
+    if (const N64Rom* rom = m_system.GetRom(); rom && rom->IsLoaded()) {
+        name = rom->GetImage().GetRomName();
+        for (char& c : name)
+            if (c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' ||
+                c == '|')
+                c = '_';
+        while (!name.empty() && name.back() == ' ') name.pop_back();
+        if (name.empty()) name = "game";
     }
-    return false;
-}
-
-bool PifRamHandler::ControllerPak::write(uint32_t address, uint8_t value) {
-    if (address < m_data.size()) {
-        m_data[address] = value;
-        return true;
-    }
-    return false;
+    if (channel > 0) name += " (player " + std::to_string(channel + 1) + ")";
+    return "Saves/" + name + ".mpk";
 }
 
 bool PifRamHandler::PakPresent(int channel) const {
     if (channel < 0 || channel >= 4) return false;
-    return NovaInput::Gamepads::Instance().HasRumblePak(channel) || m_controller_paks[channel].is_present();
+    auto& gamepads = NovaInput::Gamepads::Instance();
+    return gamepads.HasRumblePak(channel) || gamepads.HasControllerPak(channel);
 }
 
 // Rumble Pak behaviour as in mupen64plus: the pak identifies itself by reading
@@ -482,7 +479,9 @@ void PifRamHandler::PakRead(int channel, uint32_t address, uint8_t* data) {
         std::fill(data, data + 32, static_cast<uint8_t>((address >= 0x8000 && address < 0x9000) ? 0x80 : 0x00));
         return;
     }
-    for (int i = 0; i < 32; i++) m_controller_paks[channel].read(address + i, data[i]);
+    auto& pak = m_controller_paks[channel];
+    if (!pak.IsOpen() && !pak.Open(PakPath(channel))) Log::warningf("PIF: cannot make %s", PakPath(channel).c_str());
+    pak.Read(address, data);
 }
 
 void PifRamHandler::PakWrite(int channel, uint32_t address, const uint8_t* data) {
@@ -491,7 +490,9 @@ void PifRamHandler::PakWrite(int channel, uint32_t address, const uint8_t* data)
         if (address >= 0xC000 && address < 0xD000) gamepads.SetRumble(channel, data[0] != 0);
         return;
     }
-    for (int i = 0; i < 32; i++) m_controller_paks[channel].write(address + i, data[i]);
+    auto& pak = m_controller_paks[channel];
+    if (!pak.IsOpen() && !pak.Open(PakPath(channel))) Log::warningf("PIF: cannot make %s", PakPath(channel).c_str());
+    pak.Write(address, data);
 }
 
 // Controller helpers

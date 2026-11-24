@@ -43,6 +43,11 @@ const DeviceDef& Def(DeviceKind kind) {
          ImVec2(120.0f, 84.0f),
          1,
          {{PortType::Cartridge, Facing::Right, 1.0f, 0.5f, "Connector"}}},
+        {DeviceKind::ControllerPak,
+         "Controller Pak",
+         ImVec2(108.0f, 76.0f),
+         4,
+         {{PortType::Pak, Facing::Left, 0.0f, 0.5f, "Connector"}}},
     };
     return kDefs[static_cast<int>(kind)];
 }
@@ -59,17 +64,18 @@ bool ValidId(int id) { return id > 0 && id < kMaxId; }
 
 const char* KindName(DeviceKind kind) {
     switch (kind) {
-    case DeviceKind::Console:    return "console";
-    case DeviceKind::Tv:         return "tv";
-    case DeviceKind::Controller: return "controller";
-    case DeviceKind::RumblePak:  return "rumble";
-    case DeviceKind::Cartridge:  return "cartridge";
+    case DeviceKind::Console:       return "console";
+    case DeviceKind::Tv:            return "tv";
+    case DeviceKind::Controller:    return "controller";
+    case DeviceKind::RumblePak:     return "rumble";
+    case DeviceKind::Cartridge:     return "cartridge";
+    case DeviceKind::ControllerPak: return "controllerpak";
     }
     return "console";
 }
 
 bool KindFromName(const std::string& name, DeviceKind* out) {
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 6; ++i) {
         if (name == KindName(static_cast<DeviceKind>(i))) {
             *out = static_cast<DeviceKind>(i);
             return true;
@@ -265,7 +271,14 @@ int Lab::PakOf(int controllerId) const {
 
 bool Lab::PlayerHasRumblePak(int player) const {
     const int controller = ControllerOnPort(player);
-    return controller && PakOf(controller);
+    const Device* pak = controller ? Find(PakOf(controller)) : nullptr;
+    return pak && pak->kind == DeviceKind::RumblePak;
+}
+
+bool Lab::PlayerHasControllerPak(int player) const {
+    const int controller = ControllerOnPort(player);
+    const Device* pak = controller ? Find(PakOf(controller)) : nullptr;
+    return pak && pak->kind == DeviceKind::ControllerPak;
 }
 
 LinkState Lab::State(const Cable& cable, bool cartridgeOk) const {
@@ -277,7 +290,7 @@ LinkState Lab::State(const Cable& cable, bool cartridgeOk) const {
     for (const Device* d : {a, b})
         if ((d->kind == DeviceKind::Console || d->kind == DeviceKind::Tv) && !d->powered) return LinkState::Down;
     // A pak is only as live as the controller it sits in.
-    if (a->kind == DeviceKind::RumblePak || b->kind == DeviceKind::RumblePak) {
+    if (IsPak(a->kind) || IsPak(b->kind)) {
         const int controller = (a->kind == DeviceKind::Controller) ? a->id : b->id;
         if (PlayerOf(controller) < 0) return LinkState::Waiting;
         return (consoleDevice && consoleDevice->powered) ? LinkState::Up : LinkState::Down;
@@ -320,8 +333,11 @@ std::vector<Problem> Lab::Check(bool cartridgeOk) const {
     for (const Device& d : devices) {
         if (d.kind == DeviceKind::Controller && PlayerOf(d.id) < 0)
             out.push_back({Severity::Info, "A controller is not plugged into the console, so it does nothing.", d.id});
-        if (d.kind == DeviceKind::RumblePak && !CableAt(d.id, 0))
-            out.push_back({Severity::Info, "A Rumble Pak is not in a controller, so it does nothing.", d.id});
+        if (IsPak(d.kind) && !CableAt(d.id, 0))
+            out.push_back({Severity::Info,
+                           std::string(d.kind == DeviceKind::RumblePak ? "A Rumble Pak" : "A Controller Pak") +
+                               " is not in a controller, so it does nothing.",
+                           d.id});
     }
     return out;
 }

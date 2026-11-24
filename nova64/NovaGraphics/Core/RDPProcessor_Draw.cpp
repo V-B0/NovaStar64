@@ -17,6 +17,7 @@ void RDPProcessor::HandleTriangle(const uint32_t* words, int wordCount) {
 
 void RDPProcessor::HandleTextureRect(const uint32_t* words) {
     if (m_hacks.skipTexRect) return; // WinBack: grey rectangle fix
+    if (m_overlayHook) m_overlayHook();
     DecodedRectangle rect;
     m_decoder.DecodeTextureRect(words, rect);
 
@@ -87,6 +88,7 @@ void RDPProcessor::HandleTextureRect(const uint32_t* words) {
 
 void RDPProcessor::HandleTextureRectFlip(const uint32_t* words) {
     if (m_hacks.skipTexRect) return; // WinBack: grey rectangle fix
+    if (m_overlayHook) m_overlayHook();
     DecodedRectangle rect;
     m_decoder.DecodeTextureRectFlip(words, rect);
 
@@ -145,6 +147,7 @@ void RDPProcessor::HandleFillRect(const uint32_t* words) {
 
     bool sameColorDepth =
         (m_state.rdp.colorImage.address == m_state.rdp.zbufferImage.address && m_state.rdp.colorImage.address != 0);
+    if (m_overlayHook && !sameColorDepth) m_overlayHook(); // a clear of the depth buffer is not an overlay
     MM_RDP_TRACE("FillRect raw=0x{:08X} rect=({:.2f},{:.2f})-({:.2f},{:.2f}) color=0x{:06X} z=0x{:06X} "
                  "sameColorDepth={} colorSize={} cycle={}",
                  m_state.rdp.fillColorRaw, x0, y0, x1, y1, m_state.rdp.colorImage.address & 0x7FFFFF,

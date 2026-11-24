@@ -40,13 +40,14 @@ struct RTUBOData {
                          // power, z=depth edge threshold, w=ambient level
     float viewport[4];   // N64 viewport {scaleX, transX, scaleY, transY}
                          // (fb-pixel units; rays must invert this mapping)
-    float extra[4];      // x = temporal history cap /64, y = exposure,
+    float extra[4];      // x = temporal history cap /64, y = exaggeration of shadows and occlusion (1 = faithful),
                          // z = shadow rays per pixel, w = AO/GI rays per pixel
                          // (the most a pixel with no history gets)
     float proj[16];      // eye -> clip (FORWARD; row-major flatten like
                          // invProj — used to predict raster depth values)
     float misc[4];       // x = scene AABB diagonal, y = previous RT frame's diagonal
-                         // (the temporal history's depths are relative to it), z/w = reserved
+                         // (the temporal history's depths are relative to it),
+                         // z/w = size of the N64 frame buffer the viewport is in (0 = 320 x 240)
     uint32_t dims[4];    // x=width y=height z=nodeCount w=featureFlags
     float lights[30][4]; // light table, two vec4 per light: {dir|pos, la}, {rgb, qa}
 };

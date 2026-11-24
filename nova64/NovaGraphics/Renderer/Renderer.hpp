@@ -604,6 +604,10 @@ public:
         (void)w;
         (void)h;
     }
+    /// Runs the ray tracing GPU passes prepared by ExecuteRayTracing now, on what has been drawn so far, instead
+    /// of at the end of the frame. Used when the game moves from the 3D world to its HUD, so the HUD is not lit.
+    /// Does nothing when the frame is not being drawn to the screen; the passes then run at the end of the frame.
+    virtual void ApplyRayTracing() {}
 
     // --- Readback ---
     virtual void ReadPixels(uint32_t x, uint32_t y, uint32_t w, uint32_t h, TextureFormat format, void* outData) = 0;

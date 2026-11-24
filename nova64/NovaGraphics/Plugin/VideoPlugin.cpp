@@ -646,20 +646,31 @@ void VideoPlugin::ProcessDList() {
         if (needsRT) {
             m_rtScene.NewFrame();
             m_dispatcher->SetGeometryConsumer(&m_rtScene);
+            // The ray tracer lights the finished world, not the picture with the HUD on it: when the game moves
+            // from 3D triangles to flat overlays (ortho triangles, rectangles) the world is flushed to the screen
+            // and traced right there, so the HUD, text and fades that follow are drawn over the traced image.
+            m_rtScene.SetOverlayCallback([this, winW, winH]() {
+                m_rdpProcessor->FlushBatch();
+                TraceScene(winW, winH);
+                m_renderer->ApplyRayTracing();
+            });
+            m_rdpProcessor->SetOverlayHook([this]() { m_rtScene.OverlayBegins(); });
         }
 
         m_dispatcher->ProcessGraphicsTask(taskDataPtr, ucodeAddr, ucodeSize, ucodeDataAddr, ucodeDataSize, dlAddr);
 
         // Detach consumer before batch flush (consumer already has all triangles)
         m_dispatcher->SetGeometryConsumer(nullptr);
+        if (needsRT) {
+            m_rtScene.SetOverlayCallback(nullptr);
+            m_rdpProcessor->SetOverlayHook(nullptr);
+        }
 
         m_rdpProcessor->FlushBatch();
 
         // Dispatch hardware ray tracing if the backend supports it and the
-        // scene accumulated geometry this frame.
-        if (needsRT && m_rtScene.GetTriangleCount() > 0) {
-            m_renderer->ExecuteRayTracing(&m_rtScene, static_cast<uint32_t>(winW), static_cast<uint32_t>(winH));
-        }
+        // scene accumulated geometry this frame (a game with overlays has already been traced, above).
+        if (needsRT && !m_rtScene.Consumed() && m_rtScene.GetTriangleCount() > 0) TraceScene(winW, winH);
 
         if (needsRT) m_rtScene.DebugLogIfEnabled();
 
@@ -672,6 +683,21 @@ void VideoPlugin::ProcessDList() {
 
     auto end = std::chrono::high_resolution_clock::now();
     m_frameStats.dlistTimeMs = std::chrono::duration<double, std::milli>(end - start).count();
+}
+
+// Hands the frame's world to the renderer's ray tracer. The viewport the game set is in the units of the frame buffer
+// it draws into, and the raster maps those onto the window by the frame buffer's size, so the ray tracer needs it too.
+void VideoPlugin::TraceScene(int32_t winW, int32_t winH) {
+    if (const GPUFramebuffer* fb = g_fbManager.GetCurrentColor(); fb && fb->width > 0 && fb->height > 0)
+        m_rtScene.SetScreenSize(static_cast<float>(fb->width), static_cast<float>(fb->height));
+    // NOVA64_RT_EXAGGERATION (percent) overrides the setting, for tests.
+    static const int s_envExaggeration = []() {
+        const char* v = std::getenv("NOVA64_RT_EXAGGERATION");
+        return (v && v[0]) ? std::clamp(std::atoi(v), 100, 400) : 0;
+    }();
+    const int percent = s_envExaggeration > 0 ? s_envExaggeration : m_config.rayTracingExaggeration;
+    m_rtScene.SetExaggeration(static_cast<float>(percent) / 100.0f);
+    m_renderer->ExecuteRayTracing(&m_rtScene, static_cast<uint32_t>(winW), static_cast<uint32_t>(winH));
 }
 
 void VideoPlugin::ProcessRDPList() {

@@ -180,6 +180,10 @@ bool PluginConfig::SetValue(const std::string& key, const std::string& val) {
             rayTracing = (val == "1" || val == "true");
             return true;
         }
+        if (key == "rayTracingExaggeration") {
+            rayTracingExaggeration = std::clamp(std::atoi(val.c_str()), 100, 400);
+            return true;
+        }
 
         // Post
         if (key == "postFilter") {
@@ -400,6 +404,7 @@ bool PluginConfig::SaveToFile(const std::string& path) const {
     file << "[Rendering]\n";
     file << "renderingMode = " << static_cast<int>(renderingMode) << "  # 0=HLE, 1=LLE, 2=Auto\n";
     file << "rayTracing = " << (rayTracing ? "1" : "0") << "\n";
+    file << "rayTracingExaggeration = " << rayTracingExaggeration << "  # percent, 100-400\n";
     file << "ditheringEnabled = " << (ditheringEnabled ? "1" : "0") << "\n";
     file << "ditheringPattern = " << ditheringPattern << "\n";
     file << "fogEnabled = " << (fogEnabled ? "1" : "0") << "\n";

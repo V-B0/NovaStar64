@@ -92,6 +92,23 @@ void RumblePakBelongsToAPlayer() {
     CHECK(HasProblem(lab.Check(true), Severity::Warning, "port 1"));
 }
 
+void ControllerPakBelongsToAPlayer() {
+    Lab lab = Lab::Default();
+    const int controller = lab.ControllerOnPort(0);
+    const int pak = lab.Add(DeviceKind::ControllerPak, ImVec2(0, 0));
+    CHECK(pak != 0);
+    CHECK(!lab.PlayerHasControllerPak(0));
+    CHECK(HasProblem(lab.Check(true), Severity::Info, "Controller Pak is not in a controller"));
+    CHECK(lab.Connect(pak, 0, controller, 1));
+    CHECK(lab.PlayerHasControllerPak(0));
+    CHECK(!lab.PlayerHasRumblePak(0));
+    CHECK(!HasProblem(lab.Check(true), Severity::Info, "is not in a controller"));
+
+    // A controller's slot holds one pak
+    const int rumble = lab.Add(DeviceKind::RumblePak, ImVec2(0, 0));
+    CHECK(!lab.Connect(rumble, 0, controller, 1));
+}
+
 void RemovingADeviceRemovesItsCables() {
     Lab lab = Lab::Default();
     const size_t before = lab.cables.size();
@@ -131,7 +148,17 @@ void SavingAndLoading() {
     CHECK(loaded.devices.size() == lab.devices.size());
     CHECK(loaded.cables.size() == lab.cables.size());
     CHECK(loaded.PlayerHasRumblePak(0));
+    CHECK(!loaded.PlayerHasControllerPak(0));
     CHECK(!loaded.Find(loaded.First(DeviceKind::Tv))->powered);
+
+    // A Controller Pak in a second controller keeps its place and its kind across a save
+    Lab withCard = Lab::Default();
+    const int card = withCard.Add(DeviceKind::ControllerPak, ImVec2(300, 180));
+    withCard.Connect(card, 0, withCard.ControllerOnPort(0), 1);
+    CHECK(withCard.Save("roms/Card Game.z64"));
+    Lab cardLoaded;
+    CHECK(cardLoaded.Load("roms/Card Game.z64"));
+    CHECK(cardLoaded.PlayerHasControllerPak(0) && !cardLoaded.PlayerHasRumblePak(0));
     CHECK(loaded.Find(pak)->pos.x == 300.0f);
 
     // A new device after loading gets an id nothing else uses
@@ -207,6 +234,7 @@ int main() {
     CablesObeyThePorts();
     LimitsOnTheBench();
     RumblePakBelongsToAPlayer();
+    ControllerPakBelongsToAPlayer();
     RemovingADeviceRemovesItsCables();
     PowerMattersToTheLinkLights();
     SavingAndLoading();

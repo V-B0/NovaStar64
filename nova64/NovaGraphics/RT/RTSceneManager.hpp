@@ -30,6 +30,7 @@
 #include <cstdlib>
 #include <cmath>
 #include <cstring>
+#include <functional>
 
 namespace Nova64::Video::RT {
 
@@ -44,6 +45,9 @@ public:
     void NewFrame() override {
         m_frame.Reset();
         m_hasCamera = false;
+        m_cameraCount = 0;
+        m_curCamera = 0;
+        m_consumed = false;
         m_lightCount = 0;
         for (uint32_t& c : m_sunUse) c = 0;
         m_curSun = m_curLocal = kNoLight;
@@ -57,20 +61,93 @@ public:
             SceneTriangle& t = m_frame.triangles[i];
             t.sunLight = m_curSun;
             t.localLight = m_curLocal;
+            t.camera = m_curCamera;
             if (m_curSun != kNoLight) ++m_sunUse[m_curSun];
         }
+        if (m_cameraCount > 0) m_cameras[m_curCamera].triangles += count;
     }
 
-    /// Capture the perspective projection used for the 3D scene (last one wins,
-    /// which is the main world camera). Stored row-major (N64 row-vector form).
-    void SetCamera(const float proj[16]) override {
-        for (int i = 0; i < 16; ++i) m_proj[i] = proj[i];
+    /// The camera the next triangles are drawn with. A frame often has several (the world, an item icon in a
+    /// small viewport, the sky): triangles are counted per camera and Finalize() keeps the busiest one. Two
+    /// calls are the same camera when the field of view and the viewport agree; the first one's matrix is kept
+    /// (the near and far planes of a frame's cameras differ, the rays do not depend on them).
+    void SetCamera(const float proj[16], const float viewport[4]) override {
+        auto same = [&](const Camera& c) {
+            auto near = [](float a, float b) { return std::fabs(a - b) <= 1e-4f * std::fmax(1.0f, std::fabs(b)); };
+            return near(c.proj[0], proj[0]) && near(c.proj[5], proj[5]) && near(c.proj[8], proj[8]) &&
+                   near(c.proj[9], proj[9]) && near(c.viewport[0], viewport[0]) && near(c.viewport[1], viewport[1]) &&
+                   near(c.viewport[2], viewport[2]) && near(c.viewport[3], viewport[3]);
+        };
+        if (m_cameraCount > 0 && same(m_cameras[m_curCamera])) return; // the usual case: nothing changed
+        for (uint32_t i = 0; i < m_cameraCount; ++i) {
+            if (same(m_cameras[i])) {
+                m_curCamera = static_cast<uint8_t>(i);
+                return;
+            }
+        }
+        // A new camera. When the table is full the triangles join the last one (a frame with this many cameras
+        // is drawing something else entirely).
+        if (m_cameraCount == kMaxCameras) {
+            m_curCamera = kMaxCameras - 1;
+            return;
+        }
+        Camera& c = m_cameras[m_cameraCount];
+        for (int i = 0; i < 16; ++i) c.proj[i] = proj[i];
+        for (int i = 0; i < 4; ++i) c.viewport[i] = viewport[i];
+        c.triangles = 0;
+        m_curCamera = static_cast<uint8_t>(m_cameraCount++);
+    }
+
+    /// The size in N64 pixels of the frame buffer the world is drawn into (320 x 240 for most games): the viewport
+    /// is in these units, and the raster maps them onto the window by this size.
+    void SetScreenSize(float width, float height) {
+        m_screen[0] = width;
+        m_screen[1] = height;
+    }
+    const float* ScreenSize() const { return m_screen; }
+
+    /// How much stronger than the game's lighting the shadows and occlusion are drawn: 1 is faithful.
+    void SetExaggeration(float x) { m_exaggeration = x; }
+    float Exaggeration() const { return m_exaggeration; }
+
+    /// The game starts drawing overlays after a world of at least kMinWorldTriangles: the ray tracer is
+    /// run right now (through the callback), on the finished world, so that no overlay is lit as if it were part
+    /// of the scene. Once per frame; triangles submitted after that are not traced.
+    void OverlayBegins() override {
+        if (m_consumed || !m_onOverlay || m_frame.TriangleCount() < kMinWorldTriangles) return;
+        m_consumed = true;
+        m_onOverlay();
+    }
+    /// Called (during the display list) when the world is complete; see OverlayBegins().
+    void SetOverlayCallback(std::function<void()> callback) { m_onOverlay = std::move(callback); }
+    /// True once the world of this frame has been handed to the ray tracer by OverlayBegins().
+    bool Consumed() const { return m_consumed; }
+
+    /// Settles the frame's camera: the one most triangles were drawn with becomes the camera of the ray tracer
+    /// and the triangles drawn with another are dropped (they live in another screen space, so under this
+    /// camera they would be ghost surfaces). Call once per frame, after the display list and before building.
+    void Finalize() {
+        if (m_cameraCount == 0) return;
+        uint32_t best = 0;
+        for (uint32_t i = 1; i < m_cameraCount; ++i)
+            if (m_cameras[i].triangles > m_cameras[best].triangles) best = i;
+        for (int i = 0; i < 16; ++i) m_proj[i] = m_cameras[best].proj[i];
+        for (int i = 0; i < 4; ++i) m_viewport[i] = m_cameras[best].viewport[i];
         m_hasCamera = true;
-    }
+        if (m_cameraCount == 1) return;
 
-    /// Capture the matching N64 viewport {scaleX, transX, scaleY, transY}.
-    void SetViewport(const float vp[4]) override {
-        for (int i = 0; i < 4; ++i) m_viewport[i] = vp[i];
+        auto& tris = m_frame.triangles;
+        size_t kept = 0;
+        for (size_t i = 0; i < tris.size(); ++i)
+            if (tris[i].camera == best) tris[kept++] = tris[i];
+        tris.resize(kept);
+        for (uint32_t& c : m_sunUse) c = 0;
+        for (const SceneTriangle& t : tris)
+            if (t.sunLight != kNoLight) ++m_sunUse[t.sunLight];
+        m_cameraCount = 1;
+        m_cameras[0] = m_cameras[best];
+        for (SceneTriangle& t : tris) t.camera = 0;
+        m_curCamera = 0;
     }
 
     /// The lights in force for the triangles that follow. N64 games light every
@@ -161,7 +238,7 @@ public:
             return v && v[0] != '0';
         }();
         if (kEnabled) {
-            Logger::Info("[RTScene] frame tris=%zu opaque=%u translucent=%u", m_frame.triangles.size(),
+            Logger::Info("[RTScene] frame tris={} opaque={} translucent={}", m_frame.triangles.size(),
                          CountByType(false), CountByType(true));
         }
     }
@@ -169,11 +246,29 @@ public:
 private:
     SceneFrameData m_frame;
 
-    // Compute-RT camera capture (row-major eye->clip projection).
+    // Compute-RT camera (row-major eye->clip projection), settled by Finalize().
     float m_proj[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     bool m_hasCamera = false;
-    // N64 viewport (fullscreen 320×240 default; scaleY negative = y-flip).
+    // N64 viewport (fullscreen 320×240 default; scaleY negative = y-flip), and the frame buffer it is in.
     float m_viewport[4] = {160.0f, 160.0f, -120.0f, 120.0f};
+    float m_screen[2] = {320.0f, 240.0f};
+    float m_exaggeration = 1.0f;
+
+    // The cameras this frame's triangles were drawn with.
+    struct Camera {
+        float proj[16];
+        float viewport[4];
+        uint32_t triangles;
+    };
+    static constexpr uint32_t kMaxCameras = 8;
+    Camera m_cameras[kMaxCameras] = {};
+    uint32_t m_cameraCount = 0;
+    uint8_t m_curCamera = 0;
+
+    // The world counts as complete when overlays begin after this many triangles (a few stray 3D icons do not).
+    static constexpr uint32_t kMinWorldTriangles = 32;
+    std::function<void()> m_onOverlay;
+    bool m_consumed = false;
 
     // Compute-RT lights: this frame's table plus the entries currently stamped
     // on submitted triangles.

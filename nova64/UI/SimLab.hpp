@@ -18,7 +18,10 @@
 
 namespace NovaUI::sim {
 
-enum class DeviceKind { Console, Tv, Controller, RumblePak, Cartridge };
+enum class DeviceKind { Console, Tv, Controller, RumblePak, Cartridge, ControllerPak };
+
+/// A device that goes into a controller's pak slot.
+inline bool IsPak(DeviceKind kind) { return kind == DeviceKind::RumblePak || kind == DeviceKind::ControllerPak; }
 enum class PortType { Av, Controller, Pak, Cartridge };
 enum class Facing { Left, Right, Top, Bottom };
 
@@ -112,6 +115,8 @@ public:
     int PakOf(int controllerId) const;
     /// The Rumble Pak is in the controller of this player.
     bool PlayerHasRumblePak(int player) const;
+    /// The Controller Pak (memory card) is in the controller of this player.
+    bool PlayerHasControllerPak(int player) const;
 
     LinkState State(const Cable& cable, bool cartridgeOk) const;
 

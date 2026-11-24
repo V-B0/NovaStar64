@@ -138,6 +138,15 @@ if(NOVA64_BUILD_TESTS)
         target_link_libraries(audio_test PRIVATE SDL2::SDL2)
     endif()
     add_test(NAME audio COMMAND audio_test)
+    add_executable(controllerpak_test tests/ControllerPakTest.cpp N64SYS/Memoryhandler/ControllerPak.cpp)
+    add_test(NAME controllerpak COMMAND controllerpak_test)
+    add_executable(rtcamera_test tests/RtCameraTest.cpp)
+    add_test(NAME rtcamera COMMAND rtcamera_test)
+    add_executable(rtscene_test tests/RtSceneTest.cpp NovaGraphics/RT/RTBVH.cpp
+        NovaGraphics/Renderer/VK/VKAccelStruct.cpp NovaGraphics/Renderer/VK/VKMemory.cpp
+        NovaGraphics/Renderer/VK/VKBuffer.cpp NovaGraphics/Common/Logger.cpp)
+    target_link_libraries(rtscene_test PRIVATE nova_volk) # the Vulkan headers and loader RTSceneManager.hpp builds on
+    add_test(NAME rtscene COMMAND rtscene_test)
     add_test(NAME rsp-selftest COMMAND nova64 --rsp-selftest --programs 200)
 endif()
 

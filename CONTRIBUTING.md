@@ -434,7 +434,8 @@ one, add its row.
 | `NOVA64_RT_HISTORY=<n>` | Longest temporal history in frames (default 24; `1` turns accumulation off) |
 | `NOVA64_RT_SHADOW_RAYS=<n>` / `NOVA64_RT_AO_RAYS=<n>` | Rays per pixel for a pixel with no history (defaults 2 and 4); a pixel with a long history uses one |
 | `NOVA64_RT_DEBUG=1/2/3` | Ray tracer debug views: normals and grid, lighting term only, raster-depth guard |
-| `NOVA64_RT_SUN=<x>` / `NOVA64_RT_BLUR=<px>` / `NOVA64_RT_SHADOW=<x>` / `NOVA64_RT_EXPOSURE=<x>` | Shadow softness, denoise radius, shadow strength and exposure |
+| `NOVA64_RT_SUN=<x>` / `NOVA64_RT_BLUR=<px>` / `NOVA64_RT_SHADOW=<x>` | Shadow softness, denoise radius, and the ambient share of the lighting assumed for surfaces the RSP did not light (default 0.5; the rest is the sun) |
+| `NOVA64_RT_EXAGGERATION=<percent>` | Ray tracer shadow and occlusion strength, 100 (the game's own lighting) to 400; overrides the *Ray tracing exaggeration* setting |
 | `NOVA64_RT_REFL=0` | Turn the ray tracer's reflections off |
 | `NOVA64_LOG_LEVEL=<0-6>` | Override the log verbosity |
 | `NOVA64_RSP_ENGINE=recompiler\|interpreter` | Choose how the RSP runs microcode (the recompiler is the default; `--rsp-interpreter` and `--rsp-recompiler` do the same) |
@@ -445,7 +446,7 @@ one, add its row.
 | `NOVA64_IGNORE_QUIT=1` | Ignore window-close events, so an unattended capture isn't ended by a stray one |
 | `NOVA64_RT_EDGE_N=<x>` / `NOVA64_RT_EDGE_D=<x>` | Ray tracer denoise edge sensitivity: normal power (default 32) and depth threshold (default 0.02) |
 | `NOVA64_RT_MIN_TRIS=<n>` / `NOVA64_RT_MIN_DIAG=<x>` | Skip the ray tracer for scenes smaller than this (default 32 triangles, no size limit): an escape hatch for menus that misbehave |
-| `NOVA64_RT_SCENE_DEBUG=1` / `NOVA64_MLE_DEBUG=1` | Log the ray tracer's per-frame triangle counts / the renderer's accuracy-level decisions |
+| `NOVA64_RT_SCENE_DEBUG=1` / `NOVA64_MLE_DEBUG=1` | Log the ray tracer's per-frame triangle counts, camera projection and viewport (every 20th traced frame) / the renderer's accuracy-level decisions |
 | `NOVA64_F3D_VTRACE=1` | Log F3D vertex indices that fall outside the 16-entry vertex cache |
 | `NOVA64_WATCH_ADDR=<hex>` + `_LEN=<hex bytes>` `_FILE=<path>` `_FIRST=1` `_VAL=<hex>` `_MASK=<hex>` `_DUMP_INSN` | Log every CPU write and DMA that touches an address range (KSEG0, KSEG1 or physical), with the writing PC. `_FIRST` logs only the first write to each address, `_VAL`/`_MASK` filter by value. Details in the comment above `WatchConfig` in `Vmem.cpp` |
 | `NOVA64_DUMP_RDRAM=<path>` | Dump all 8 MB of RDRAM to a file when the program exits; compare a good run with a bad one |

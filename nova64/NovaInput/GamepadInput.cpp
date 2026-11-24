@@ -142,9 +142,10 @@ std::string FormatBinding(const PadBinding& b) {
 
 const char* AccessoryName(Accessory a) {
     switch (a) {
-    case Accessory::None:      return "none";
-    case Accessory::RumblePak: return "rumble";
-    default:                   return "automatic";
+    case Accessory::None:          return "none";
+    case Accessory::RumblePak:     return "rumble";
+    case Accessory::ControllerPak: return "controller";
+    default:                       return "automatic";
     }
 }
 
@@ -218,6 +219,7 @@ bool ControllerSettings::LoadFromFile(const std::string& path) {
             if (player < 0 || player >= kMaxPlayers) continue;
             if (value == "none") accessory[player] = Accessory::None;
             else if (value == "rumble") accessory[player] = Accessory::RumblePak;
+            else if (value == "controller") accessory[player] = Accessory::ControllerPak;
             else accessory[player] = Accessory::Automatic;
             continue;
         }
@@ -498,16 +500,25 @@ bool Gamepads::HasRumblePak(int player) {
     RefreshSettingsLocked();
     const int forced = m_accessoryOverride[static_cast<size_t>(player)];
     switch (forced >= 0 ? static_cast<Accessory>(forced) : m_settings.accessory[player]) {
-    case Accessory::None:      return false;
-    case Accessory::RumblePak: return true;
-    default:                   return m_pads[player].controller && m_pads[player].canRumble;
+    case Accessory::None:          return false;
+    case Accessory::RumblePak:     return true;
+    case Accessory::ControllerPak: return false;
+    default:                       return m_pads[player].controller && m_pads[player].canRumble;
     }
+}
+
+bool Gamepads::HasControllerPak(int player) {
+    if (player < 0 || player >= kMaxPlayers) return false;
+    std::lock_guard<std::mutex> lock(m_mutex);
+    RefreshSettingsLocked();
+    const int forced = m_accessoryOverride[static_cast<size_t>(player)];
+    return (forced >= 0 ? static_cast<Accessory>(forced) : m_settings.accessory[player]) == Accessory::ControllerPak;
 }
 
 void Gamepads::SetAccessoryOverride(int player, int accessory) {
     if (player < 0 || player >= kMaxPlayers) return;
     std::lock_guard<std::mutex> lock(m_mutex);
-    m_accessoryOverride[static_cast<size_t>(player)] = (accessory >= 0 && accessory <= 2) ? accessory : -1;
+    m_accessoryOverride[static_cast<size_t>(player)] = (accessory >= 0 && accessory <= 3) ? accessory : -1;
 }
 
 void Gamepads::SetRumble(int player, bool on) {

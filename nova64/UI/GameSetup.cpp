@@ -146,7 +146,7 @@ std::vector<OptionDef> BuildOptions() {
         for (int p = 0; p < 4; ++p) {
             OptionDef d{kIds[p],     kTitles[p],    "What is in this controller's pak slot.",
                         "emulation", "Controllers", OptionKind::Choice};
-            d.choices = {"Automatic", "Nothing", "Rumble Pak"};
+            d.choices = {"Automatic", "Nothing", "Rumble Pak", "Controller Pak"};
             d.store = Store::None;
             d.globalSetting = false;
             d.get = getters[p];
@@ -251,6 +251,23 @@ std::vector<OptionDef> BuildOptions() {
         d.experimental = true;
         d.get = [](const SettingsModel& m) { return m.gfx->rayTracing ? 1 : 0; };
         d.set = [](SettingsModel& m, int v) { m.gfx->rayTracing = v != 0; };
+        d.unavailable = VulkanUnavailable;
+        o.push_back(d);
+    }
+    {
+        OptionDef d{"rayTracingExaggeration",
+                    "Ray tracing exaggeration",
+                    "100% keeps the game's own lighting. More makes shadows and corners darker so they stand out.",
+                    "video",
+                    "Picture",
+                    OptionKind::Slider};
+        d.min = 100;
+        d.max = 400;
+        d.format = "%d%%";
+        d.experimental = true;
+        d.store = Store::Graphics;
+        d.get = [](const SettingsModel& m) { return m.gfx->rayTracingExaggeration; };
+        d.set = [](SettingsModel& m, int v) { m.gfx->rayTracingExaggeration = v; };
         d.unavailable = VulkanUnavailable;
         o.push_back(d);
     }

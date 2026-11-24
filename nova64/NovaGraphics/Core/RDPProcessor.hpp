@@ -306,6 +306,10 @@ public:
     /// Pass nullptr to detach.
     void SetMLEDirector(MLEDirector* d) { m_mleDirector = d; }
 
+    /// Called before each rectangle (texture or fill) is queued, except a depth-buffer clear: the game is drawing
+    /// flat 2D. The ray tracer uses it to tell where the 3D world ends and the overlays (HUD, text, fades) begin.
+    void SetOverlayHook(std::function<void()> hook) { m_overlayHook = std::move(hook); }
+
 private:
     // --- Command Handlers ---
 
@@ -394,6 +398,8 @@ private:
 
     // MLE heuristic router (optional — set via SetMLEDirector)
     MLEDirector* m_mleDirector = nullptr;
+
+    std::function<void()> m_overlayHook;
 
     // Debug
     bool m_logCommands = false;

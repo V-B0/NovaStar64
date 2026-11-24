@@ -31,20 +31,23 @@ struct GpuBVHNode {
 static_assert(sizeof(GpuBVHNode) == 32, "GpuBVHNode must be 32 bytes for std430");
 
 // Packed, GPU-friendly triangle (eye-space). Matches RTTri in RTComputeShaders.hpp.
-// 3 positions + 3 normals + 3 colors + material word, padded to vec4 lanes.
+// 3 positions + 3 normals + 3 colors + material word, padded to vec4 lanes. The spare fourth lanes carry the
+// RSP lighting the vertex got (luminance, see TransformedVertex::rtLight): the position's w is the whole
+// lighting term (before the clamp to 1), the normal's w the sun's share, the color's w the point light's share.
 struct GpuRTTri {
-    float v0[4]; // xyz eye-space position, w = pad
+    float v0[4]; // xyz eye-space position, w = whole lighting term
     float v1[4];
     float v2[4];
-    float n0[4]; // xyz eye-space normal,   w = pad
+    float n0[4]; // xyz eye-space normal,   w = the sun's share of it
     float n1[4];
     float n2[4];
-    float c0[4]; // rgba shade color
+    float c0[4]; // rgb shade color,        w = the point light's share
     float c1[4];
     float c2[4];
     uint32_t material; // packed flags (translucent, reflective, …)
     uint32_t lights;   // light-table indices: bits 0-3 directional, 4-7 point (15 = none)
-    uint32_t pad1, pad2;
+    float ambient;     // luminance of the ambient light (RSP-lit triangles)
+    uint32_t pad;
 };
 static_assert(sizeof(GpuRTTri) % 16 == 0, "GpuRTTri must be 16-byte aligned");
 
@@ -53,9 +56,9 @@ enum RTMaterialFlags : uint32_t {
     RT_MAT_TRANSLUCENT = 1u << 0, // blended (water/glass): hit, never occlude
     RT_MAT_REFLECTIVE = 1u << 1,  // env-mapped metal
     RT_MAT_CUTOUT = 1u << 2,      // texture-alpha billboard: invisible to rays
-    RT_MAT_USES_SHADE = 1u << 3,  // combiner's final color multiplicatively
-                                  // references SHADE — only these surfaces
-                                  // are valid de-light/re-light candidates
+    RT_MAT_USES_SHADE = 1u << 3,  // combiner's final color multiplicatively references SHADE
+    RT_MAT_LIT = 1u << 4,         // shade is the RSP's lighting (G_LIGHTING on) and the combiner uses it: the
+                                  // vertex light terms are real, so shadows can remove exactly the sun's share
 };
 
 /**

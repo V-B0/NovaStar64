@@ -20,10 +20,12 @@ namespace Nova64::Video::RT {
 // --- SceneVertex  —  one world-space vertex captured from the RSP ---
 
 struct SceneVertex {
-    float worldPos[3]; // Object-space position × ModelView matrix, i.e. eye space despite the name
+    float worldPos[3]; // Eye-space position (named for the modelview "world" it started from; see RtCamera)
     float normal[3];   // Eye-space normal (normalised)
     float uv[2];       // Texture coordinates (raw S10.5 converted to float)
     float color[4];    // Vertex color / shade (RGBA 0-1)
+    float light[3];    // What the RSP lighting gave this vertex, as luminance: whole term (unclamped), the sun's share,
+                       // the point light's share. Zero for unlit vertices (see TransformedVertex::rtLight).
 };
 
 // --- SceneLighting  —  the lights the game had set when a triangle was drawn ---
@@ -69,10 +71,16 @@ struct SceneTriangle {
     // cycle-type bits — see GBIHandler::ComputeUsesShadeInFinalColor.
     bool usesShadeInFinalColor;
 
+    // Luminance of the ambient light when the triangle is lit by the RSP, else 0.
+    float ambient = 0.0f;
+
     // Indices into the frame's light table (RTSceneManager::Lights()); 0xFF = none.
     // Stamped by the scene manager from the lighting current at submission time.
     uint8_t sunLight = 0xFF;
     uint8_t localLight = 0xFF;
+
+    // Which of the frame's cameras (perspective + viewport) drew this triangle; stamped by the scene manager.
+    uint8_t camera = 0;
 };
 
 // --- ISceneGeometryConsumer  —  sink for world-space triangles ---
@@ -90,22 +98,26 @@ public:
 
     void SubmitTriangle(const SceneTriangle& tri) { SubmitTriangles(&tri, 1); }
 
-    /// Optional: report the active eye-to-clip projection matrix (row-major,
-    /// N64 row-vector convention) when a perspective triangle is submitted.
-    /// The compute ray tracer uses its inverse to generate primary rays.
-    /// Default no-op so non-RT consumers are unaffected.
-    virtual void SetCamera(const float proj[16]) { (void)proj; }
-
-    /// Optional: report the active N64 viewport {scaleX, transX, scaleY, transY}
-    /// (N64 framebuffer units, scaleY negative = y-flip). Title screens and
-    /// cutscenes render with non-fullscreen/letterboxed viewports; the ray
-    /// tracer must map window pixels through the same viewport or its terms
-    /// land offset/scaled relative to the raster. Default no-op.
-    virtual void SetViewport(const float vp[4]) { (void)vp; }
+    /// Optional: report the camera the triangles that follow are drawn with, before submitting them: the pure
+    /// perspective (eye-to-clip, row-major, N64 row-vector convention, the camera's view already taken out; see
+    /// RtCamera) and the N64 viewport {scaleX, transX, scaleY, transY} (N64 framebuffer units, scaleY negative =
+    /// y-flip). A frame can draw with several cameras (the world, a small viewport for an item icon, the sky); the
+    /// triangles are attributed to the camera they were drawn with and the ray tracer uses the one with the most.
+    /// The compute ray tracer uses the inverse of the projection to generate primary rays, and maps window pixels
+    /// through the same viewport the raster used, or its terms land offset/scaled relative to the raster (title
+    /// screens and cutscenes use letterboxed viewports). Default no-op so non-RT consumers are unaffected.
+    virtual void SetCamera(const float proj[16], const float viewport[4]) {
+        (void)proj;
+        (void)viewport;
+    }
 
     /// Optional: report the lights that apply to the triangles submitted from
     /// now on (until the next call). Default no-op.
     virtual void SetLighting(const SceneLighting& lighting) { (void)lighting; }
+
+    /// Optional: the game has finished the 3D world and is starting to draw flat overlays (HUD, text, fades),
+    /// called before the first overlay primitive is queued. Default no-op.
+    virtual void OverlayBegins() {}
 };
 
 // --- NullGeometryConsumer  —  safe no-op default (used before RT backend inits) ---

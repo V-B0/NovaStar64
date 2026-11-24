@@ -51,11 +51,12 @@ constexpr double kAutoplaySeconds = 1.3;
 
 kit::Icon DeviceIcon(DeviceKind kind) {
     switch (kind) {
-    case DeviceKind::Console:    return kit::Icon::Memory;
-    case DeviceKind::Tv:         return kit::Icon::Display;
-    case DeviceKind::Controller: return kit::Icon::Games;
-    case DeviceKind::RumblePak:  return kit::Icon::Lightning;
-    case DeviceKind::Cartridge:  return kit::Icon::Tag;
+    case DeviceKind::Console:       return kit::Icon::Memory;
+    case DeviceKind::Tv:            return kit::Icon::Display;
+    case DeviceKind::Controller:    return kit::Icon::Games;
+    case DeviceKind::RumblePak:     return kit::Icon::Lightning;
+    case DeviceKind::Cartridge:     return kit::Icon::Tag;
+    case DeviceKind::ControllerPak: return kit::Icon::Memory;
     }
     return kit::Icon::None;
 }
@@ -189,19 +190,20 @@ struct Bench {
         for (int p = 0; p < 4; ++p) {
             const std::string id = "accessory" + std::to_string(p + 1);
             if (lab.PlayerHasRumblePak(p)) setup.Set(id, 2);
+            else if (lab.PlayerHasControllerPak(p)) setup.Set(id, 3);
             else setup.Clear(id);
         }
         ok = setup.Save(game.path) && ok;
         view.saveFailed = !ok;
     }
 
-    /// The wiring is the truth about the paks: they match when each player's pak in the setup is the Rumble Pak
-    /// that is plugged in, and nothing else.
+    /// The wiring is the truth about the paks: they match when each player's pak in the setup is the pak that is
+    /// plugged in, and nothing else.
     bool PaksMatchWiring() const {
         for (int p = 0; p < 4; ++p) {
             const std::string id = "accessory" + std::to_string(p + 1);
-            const bool plugged = lab.PlayerHasRumblePak(p);
-            if (setup.Has(id) != plugged || (plugged && setup.Get(id, 0) != 2)) return false;
+            const int want = lab.PlayerHasRumblePak(p) ? 2 : lab.PlayerHasControllerPak(p) ? 3 : 0;
+            if (setup.Has(id) != (want != 0) || (want != 0 && setup.Get(id, 0) != want)) return false;
         }
         return true;
     }
@@ -300,7 +302,8 @@ std::vector<Step> BuildSteps(const Bench& b) {
                             : p == 0  ? "the keyboard"
                                       : "no device is attached to this player") +
                            ")";
-        if (lab.PakOf(controller)) text += ", with a Rumble Pak in its slot";
+        if (lab.PlayerHasRumblePak(p)) text += ", with a Rumble Pak in its slot";
+        else if (lab.PlayerHasControllerPak(p)) text += ", with a Controller Pak in its slot";
         add(controller, console, lab.CableAt(controller, 0), text + ".",
             connected || p == 0 ? Severity::Info : Severity::Warning);
     }
@@ -526,9 +529,17 @@ void DeviceFacts(const Bench& b, const Device& d, std::string (&lines)[3]) {
             lines[1] = NovaInput::Gamepads::Instance().Connected(player) ? "Game controller"
                        : player == 0                                     ? "Keyboard"
                                                                          : "No device";
-        if (lab.PakOf(d.id)) lines[2] = "Rumble Pak";
+        if (lab.PlayerHasRumblePak(player)) lines[2] = "Rumble Pak";
+        else if (lab.PlayerHasControllerPak(player)) lines[2] = "Controller Pak";
         break;
     }
+    case DeviceKind::ControllerPak:
+        lines[0] = "Memory card, 32 KB";
+        if (const Cable* c = lab.CableAt(d.id, 0)) {
+            const int player = lab.PlayerOf(c->a == d.id ? c->b : c->a);
+            if (player >= 0) lines[1] = "Player " + std::to_string(player + 1);
+        }
+        break;
     case DeviceKind::RumblePak:
         lines[0] = "Force feedback";
         if (const Cable* c = lab.CableAt(d.id, 0)) {
@@ -822,10 +833,11 @@ void DrawPalette(Bench& b, ImVec2 canvasSize) {
     const ImGuiIO& io = ImGui::GetIO();
     kit::SectionLabel("Devices");
     ImGui::Dummy(ImVec2(0.0f, kit::space::k1));
-    static const DeviceKind kKinds[] = {DeviceKind::Console, DeviceKind::Tv, DeviceKind::Controller,
-                                        DeviceKind::RumblePak, DeviceKind::Cartridge};
-    const ImVec2 itemSize(std::floor((canvasSize.x - kit::space::k4 * 2.0f - kit::space::k2 * 4.0f) / 5.0f), 40.0f);
-    for (size_t i = 0; i < 5; ++i) {
+    static const DeviceKind kKinds[] = {DeviceKind::Console,       DeviceKind::Tv,
+                                        DeviceKind::Controller,    DeviceKind::RumblePak,
+                                        DeviceKind::ControllerPak, DeviceKind::Cartridge};
+    const ImVec2 itemSize(std::floor((canvasSize.x - kit::space::k4 * 2.0f - kit::space::k2 * 5.0f) / 6.0f), 40.0f);
+    for (size_t i = 0; i < 6; ++i) {
         const DeviceKind kind = kKinds[i];
         const DeviceDef& def = Def(kind);
         const bool full = b.lab.Count(kind) >= def.maxCount;
@@ -1117,8 +1129,9 @@ bool DrawInspector(Bench& b) {
         Muted("The picture: driver, resolution and accuracy.");
         ImGui::Dummy(ImVec2(0.0f, space::k3));
         PowerRow(b, device);
-        for (const char* id : {"displayMode", "backendType", "internalResScale", "widescreen", "enableMipmaps",
-                               "hiResTexEnabled", "rayTracing", "renderingMode", "fbReadAccess", "fbWriteAccess"})
+        for (const char* id :
+             {"displayMode", "backendType", "internalResScale", "widescreen", "enableMipmaps", "hiResTexEnabled",
+              "rayTracing", "rayTracingExaggeration", "renderingMode", "fbReadAccess", "fbWriteAccess"})
             OptionRow(b, id);
         break;
     case DeviceKind::Cartridge:
@@ -1137,12 +1150,21 @@ bool DrawInspector(Bench& b) {
                                          : player == 0                                     ? "Keyboard"
                                                                                            : "None attached")
                                       : "-");
-        InfoRow("Pak slot", lab.PakOf(device.id) ? "Rumble Pak" : "Empty (follows Settings)");
+        InfoRow("Pak slot", lab.PlayerHasControllerPak(player) ? "Controller Pak"
+                            : lab.PakOf(device.id)             ? "Rumble Pak"
+                                                               : "Empty (follows Settings)");
         ImGui::Dummy(ImVec2(0.0f, space::k4));
         openControllerSettings =
             Button("Controller settings", ButtonStyle::Secondary, Icon::Settings, ImVec2(0.0f, 36.0f));
         break;
     }
+    case DeviceKind::ControllerPak:
+        Muted("A Controller Pak in a controller's slot gives that player a memory card for this game. It is kept in "
+              "Saves/ as the game's name with .mpk, a 32 KB file other emulators read too, and starts blank: the game "
+              "offers to format it. A controller holds one pak, so it replaces a Rumble Pak.");
+        ImGui::Dummy(ImVec2(0.0f, space::k3));
+        InfoRow("In", lab.CableAt(device.id, 0) ? "a controller" : "nothing");
+        break;
     case DeviceKind::RumblePak:
         Muted("A Rumble Pak in a controller's slot turns that player's rumble on for this game, even when Settings "
               "says automatic. The window "

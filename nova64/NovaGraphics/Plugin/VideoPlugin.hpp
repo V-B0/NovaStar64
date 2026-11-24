@@ -176,6 +176,9 @@ private:
     void SetupTexturePack();
     void UpdateVIRegisters();
     uint32_t ReadVIRegister(uint32_t* reg) const;
+    /// Hands the frame's world (m_rtScene) to the renderer's ray tracer, with the size of the frame buffer it was
+    /// drawn into.
+    void TraceScene(int32_t winW, int32_t winH);
 
     /// Decode N64 RDRAM framebuffer and blit to screen via the VI blit shader.
     /// @param viType VI color type (2=16-bit, 3=32-bit)

@@ -13,8 +13,9 @@
 namespace Nova64::Video::RT {
 
 namespace {
-constexpr uint32_t kLeafThreshold = 2; // max triangles per leaf
-constexpr uint32_t kMaxDepth = 48;     // safety bound on recursion
+constexpr uint32_t kLeafThreshold = 2;   // max triangles per leaf
+constexpr uint32_t kMaxDepth = 48;       // safety bound on recursion
+constexpr float kMinWaterArea = 6000.0f; // eye-space units squared: about 80 x 80, N64 worlds being s16 coordinates
 
 inline void TriBounds(const SceneTriangle& t, float outMin[3], float outMax[3], float outCentroid[3]) {
     for (int a = 0; a < 3; ++a) {
@@ -35,24 +36,21 @@ inline GpuRTTri Pack(const SceneTriangle& t, float sceneDiagSq) {
         dst[2] = src[2];
         dst[3] = w;
     };
-    cp4(g.v0, t.v[0].worldPos, 1.0f);
-    cp4(g.v1, t.v[1].worldPos, 1.0f);
-    cp4(g.v2, t.v[2].worldPos, 1.0f);
-    cp4(g.n0, t.v[0].normal, 0.0f);
-    cp4(g.n1, t.v[1].normal, 0.0f);
-    cp4(g.n2, t.v[2].normal, 0.0f);
-    g.c0[0] = t.v[0].color[0];
-    g.c0[1] = t.v[0].color[1];
-    g.c0[2] = t.v[0].color[2];
-    g.c0[3] = t.v[0].color[3];
-    g.c1[0] = t.v[1].color[0];
-    g.c1[1] = t.v[1].color[1];
-    g.c1[2] = t.v[1].color[2];
-    g.c1[3] = t.v[1].color[3];
-    g.c2[0] = t.v[2].color[0];
-    g.c2[1] = t.v[2].color[1];
-    g.c2[2] = t.v[2].color[2];
-    g.c2[3] = t.v[2].color[3];
+    cp4(g.v0, t.v[0].worldPos, t.v[0].light[0]);
+    cp4(g.v1, t.v[1].worldPos, t.v[1].light[0]);
+    cp4(g.v2, t.v[2].worldPos, t.v[2].light[0]);
+    cp4(g.n0, t.v[0].normal, t.v[0].light[1]);
+    cp4(g.n1, t.v[1].normal, t.v[1].light[1]);
+    cp4(g.n2, t.v[2].normal, t.v[2].light[1]);
+    for (int k = 0; k < 3; ++k) {
+        g.c0[k] = t.v[0].color[k];
+        g.c1[k] = t.v[1].color[k];
+        g.c2[k] = t.v[2].color[k];
+    }
+    g.c0[3] = t.v[0].light[2];
+    g.c1[3] = t.v[1].light[2];
+    g.c2[3] = t.v[2].light[2];
+    g.ambient = t.ambient;
 
     uint32_t mat = 0;
     if (t.isCutout) mat |= RT_MAT_CUTOUT;
@@ -81,8 +79,12 @@ inline GpuRTTri Pack(const SceneTriangle& t, float sceneDiagSq) {
         // become a hard opaque rectangle sitting in the sky, visible to rays
         // that should have passed straight through to the actual scene.
         const float ny = (area > 1e-8f) ? (cy / (2.0f * area)) : 0.0f;
-        if (area > 1e-3f * sceneDiagSq && std::fabs(ny) > 0.55f) mat |= RT_MAT_TRANSLUCENT; // water
-        else mat |= RT_MAT_CUTOUT;                                                          // decal / sky billboard
+        // Water is lake-scale: a thousandth of the scene's diagonal squared, but never less than a pool's worth
+        // in absolute terms. Without the floor a small room (a diagonal of a few hundred units) would call a
+        // character's round drop-shadow decal, 30 units across, a lake and give it a sky reflection.
+        const float waterArea = std::max(1e-3f * sceneDiagSq, kMinWaterArea);
+        if (area > waterArea && std::fabs(ny) > 0.55f) mat |= RT_MAT_TRANSLUCENT; // water
+        else mat |= RT_MAT_CUTOUT;                                                // decal / sky billboard
     }
     // Reflective = N64 environment mapping (G_TEXTURE_GEN / _LINEAR). This is the
     // hardware "chrome/metal/shiny" signal — the metal cap, shiny objects, etc.
@@ -90,6 +92,8 @@ inline GpuRTTri Pack(const SceneTriangle& t, float sceneDiagSq) {
     constexpr uint32_t kTexGenBits = 0x00040000u | 0x00080000u;
     if (t.geometryMode & kTexGenBits) mat |= RT_MAT_REFLECTIVE;
     if (t.usesShadeInFinalColor) mat |= RT_MAT_USES_SHADE;
+    constexpr uint32_t kLightingBit = 0x00020000u; // G_LIGHTING (N64Types.hpp)
+    if (t.usesShadeInFinalColor && (t.geometryMode & kLightingBit)) mat |= RT_MAT_LIT;
     g.material = mat;
     g.lights = (t.sunLight == 0xFF ? 15u : (t.sunLight & 15u)) | (t.localLight == 0xFF ? 15u : (t.localLight & 15u))
                                                                      << 4;

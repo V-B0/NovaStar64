@@ -288,6 +288,12 @@ struct TransformedVertex {
     // top used the wrong matrix in that case.
     float eyeNormal[3];
 
+    // Ray tracing: what the RSP's lighting gave this vertex, as luminance, so the ray tracer can take away only
+    // the part of it a shadow removes. [0] the whole lighting term before it is clamped to 1 (ambient plus every
+    // light), [1] the first directional light's share (the "sun"), [2] the brightest point light's share. Zero
+    // when lighting is off, and not computed unless a ray tracing consumer is attached.
+    float rtLight[3];
+
     static constexpr uint32_t CLIP_LEFT = 0x01;
     static constexpr uint32_t CLIP_RIGHT = 0x02;
     static constexpr uint32_t CLIP_BOTTOM = 0x04;

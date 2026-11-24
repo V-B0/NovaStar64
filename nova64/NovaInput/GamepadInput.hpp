@@ -44,6 +44,7 @@ enum class Accessory : uint8_t {
     Automatic, ///< a Rumble Pak when that player's controller can rumble
     None,
     RumblePak,
+    ControllerPak, ///< 32 KB of save data in a file (see N64SYS/Memoryhandler/ControllerPak.hpp)
 };
 
 struct ControllerSettings {
@@ -110,6 +111,7 @@ public:
     bool SwapPlayers(int playerA, int playerB);
 
     [[nodiscard]] bool HasRumblePak(int player);
+    [[nodiscard]] bool HasControllerPak(int player);
     /// Forces what is in a player's pak slot for the running game (0 automatic, 1 none, 2 Rumble Pak), or -1 to follow
     /// the controller settings again.
     void SetAccessoryOverride(int player, int accessory);

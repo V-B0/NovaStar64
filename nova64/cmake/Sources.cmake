@@ -45,6 +45,7 @@ set(NOVA64_SOURCES
     N64SYS/Memoryhandler/DisplayCtrlReg.cpp
     N64SYS/Memoryhandler/MIPSYInterfaceHandler.cpp
     N64SYS/Memoryhandler/PifInterface.cpp
+    N64SYS/Memoryhandler/ControllerPak.cpp
     N64SYS/Memoryhandler/PIInterFace.cpp
     N64SYS/Memoryhandler/RDRAMInterFaceHandler.cpp
     N64SYS/Memoryhandler/RDRAMRegHandler.cpp

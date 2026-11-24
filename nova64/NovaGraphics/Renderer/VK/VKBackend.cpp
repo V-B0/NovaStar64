@@ -629,48 +629,10 @@ public:
             m_passActive = false;
         }
 
-        // Compute-RT hybrid composite: now that all raster is done and the pass
-        // is closed (swapchain in PRESENT_SRC_KHR), the ray tracer reads the
+        // Compute-RT hybrid composite: unless the game's HUD already started it mid-frame (ApplyRayTracing), now
+        // that all raster is done and the pass is closed (swapchain in PRESENT_SRC_KHR) the ray tracer reads the
         // textured frame, applies shadows/effects, and blits the result back.
-        if (m_rtComposePending && m_computeRT && m_computeRT->Ready()) {
-            VkImage sc = m_swapchain.GetImage(m_currentImage);
-            VkExtent2D ext = m_swapchain.GetExtent();
-            m_rtUBO.dims[0] = ext.width;
-            m_rtUBO.dims[1] = ext.height;
-
-            // The composite samples the raster depth buffer (billboard/decal
-            // suppression). Transition depth → shader-read for the compute
-            // passes, back to attachment layout afterwards.
-            VkImage depthImg = m_swapchain.GetDepthImage();
-            VkFormat depthFmt = m_swapchain.GetDepthFormat();
-            VkImageAspectFlags depthAspects = VK_IMAGE_ASPECT_DEPTH_BIT;
-            if (depthFmt == VK_FORMAT_D24_UNORM_S8_UINT || depthFmt == VK_FORMAT_D32_SFLOAT_S8_UINT)
-                depthAspects |= VK_IMAGE_ASPECT_STENCIL_BIT;
-            auto depthBarrier = [&](VkImageLayout oldL, VkImageLayout newL, VkAccessFlags srcA, VkAccessFlags dstA,
-                                    VkPipelineStageFlags srcS, VkPipelineStageFlags dstS) {
-                VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
-                b.oldLayout = oldL;
-                b.newLayout = newL;
-                b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-                b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-                b.image = depthImg;
-                b.subresourceRange = {depthAspects, 0, 1, 0, 1};
-                b.srcAccessMask = srcA;
-                b.dstAccessMask = dstA;
-                vkCmdPipelineBarrier(f.cmd, srcS, dstS, 0, 0, nullptr, 0, nullptr, 1, &b);
-            };
-            depthBarrier(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                         VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-                         VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-
-            m_computeRT->RenderHybrid(m_ctx, f.cmd, m_currentFrame, m_rtBVH, m_rtUBO, sc, ext.width, ext.height,
-                                      depthImg, depthFmt);
-
-            depthBarrier(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-                         VK_ACCESS_SHADER_READ_BIT,
-                         VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT);
-        }
+        RunComputeRayTracing(f);
         m_rtComposePending = false;
 
         // Persist the frame's rendering into the active buffer's canvas, then put
@@ -753,6 +715,66 @@ public:
             Logger::Error("VulkanRenderer: vkQueueSubmit failed: {}", VkResultToString(sr));
             if (sr == VK_ERROR_DEVICE_LOST) m_ctx.deviceLost.store(true, std::memory_order_relaxed);
         }
+    }
+
+    /// The ray tracer's GPU passes. The render pass must be closed and the swapchain in PRESENT_SRC_KHR: they read
+    /// the textured frame so far, trace it, and blit the lit result back. Runs once per frame when a scene is
+    /// pending: from ApplyRayTracing when the game moves to its HUD, else at the end of the frame.
+    void RunComputeRayTracing(PerFrame& f) {
+        if (!m_rtComposePending || !m_computeRT || !m_computeRT->Ready()) return;
+        m_rtComposePending = false;
+        VkImage sc = m_swapchain.GetImage(m_currentImage);
+        VkExtent2D ext = m_swapchain.GetExtent();
+        m_rtUBO.dims[0] = ext.width;
+        m_rtUBO.dims[1] = ext.height;
+
+        // The composite samples the raster depth buffer (billboard/decal
+        // suppression). Transition depth → shader-read for the compute
+        // passes, back to attachment layout afterwards.
+        VkImage depthImg = m_swapchain.GetDepthImage();
+        VkFormat depthFmt = m_swapchain.GetDepthFormat();
+        VkImageAspectFlags depthAspects = VK_IMAGE_ASPECT_DEPTH_BIT;
+        if (depthFmt == VK_FORMAT_D24_UNORM_S8_UINT || depthFmt == VK_FORMAT_D32_SFLOAT_S8_UINT)
+            depthAspects |= VK_IMAGE_ASPECT_STENCIL_BIT;
+        auto depthBarrier = [&](VkImageLayout oldL, VkImageLayout newL, VkAccessFlags srcA, VkAccessFlags dstA,
+                                VkPipelineStageFlags srcS, VkPipelineStageFlags dstS) {
+            VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+            b.oldLayout = oldL;
+            b.newLayout = newL;
+            b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            b.image = depthImg;
+            b.subresourceRange = {depthAspects, 0, 1, 0, 1};
+            b.srcAccessMask = srcA;
+            b.dstAccessMask = dstA;
+            vkCmdPipelineBarrier(f.cmd, srcS, dstS, 0, 0, nullptr, 0, nullptr, 1, &b);
+        };
+        depthBarrier(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                     VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                     VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+
+        m_computeRT->RenderHybrid(m_ctx, f.cmd, m_currentFrame, m_rtBVH, m_rtUBO, sc, ext.width, ext.height, depthImg,
+                                  depthFmt);
+
+        depthBarrier(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                     VK_ACCESS_SHADER_READ_BIT,
+                     VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT);
+    }
+
+    void ApplyRayTracing() override {
+        if (!m_initialized || m_skipPresent || !m_rtComposePending || !m_computeRT || !m_computeRT->Ready()) return;
+        if (m_ctx.deviceLost.load(std::memory_order_relaxed)) return;
+        // Only the screen's own pass: a frame drawn to a texture is traced at the end, as before.
+        if (!m_frameOnSwapchain || m_currentRT != nullptr || !m_frameRecording) return;
+        PerFrame& f = m_frames[m_currentFrame];
+        const bool wasActive = m_passActive;
+        if (wasActive) {
+            vkCmdEndRenderPass(f.cmd);
+            m_passActive = false;
+        }
+        RunComputeRayTracing(f);
+        if (wasActive) ResumePass();
     }
 
     // Headless framebuffer capture for debugging. When NOVA64_SHOT_FRAME lists
@@ -1537,7 +1559,8 @@ void main() {
         // --- Compute RT path (MoltenVK: no hardware AS / RT pipeline) ---
         // CPU-only here: build the BVH and prepare the UBO. The GPU dispatch +
         // hybrid composite happen in EndFrame (so RT reads the finished raster).
-        if (!scene->HasCamera()) return; // need the world perspective
+        scene->Finalize(); // settle which camera is the world's, and drop triangles drawn with another
+        if (!scene->HasCamera() || scene->GetTriangleCount() == 0) return; // need the world perspective
         if (!m_computeRT) {
             m_computeRT = std::make_unique<VKComputeRaytracer>();
             if (!m_computeRT->Build(m_ctx)) {
@@ -1605,6 +1628,9 @@ void main() {
         {
             const float* vp = scene->Viewport();
             for (int i = 0; i < 4; ++i) m_rtUBO.viewport[i] = vp[i];
+            // The N64 frame buffer the viewport is in: window pixels map to it, and through the viewport to NDC.
+            m_rtUBO.misc[2] = scene->ScreenSize()[0];
+            m_rtUBO.misc[3] = scene->ScreenSize()[1];
         }
         // Lights: the per-object light table (each triangle carries the index of the
         // light it was drawn with) plus, in lightDir, the frame's dominant sun for
@@ -1657,7 +1683,6 @@ void main() {
         static const float s_rtEdgeN = envf("NOVA64_RT_EDGE_N", 32.0f);
         static const float s_rtEdgeD = envf("NOVA64_RT_EDGE_D", 0.02f);
         static const float s_rtShadow = envf("NOVA64_RT_SHADOW", 0.5f);
-        static const float s_rtExpose = envf("NOVA64_RT_EXPOSURE", 1.15f);
         m_rtUBO.ambient[0] = s_rtBlur;
         m_rtUBO.ambient[1] = s_rtEdgeN;
         m_rtUBO.ambient[2] = s_rtEdgeD;
@@ -1672,7 +1697,7 @@ void main() {
         // flickering in motion.
         static const float s_rtHistory = std::clamp(envf("NOVA64_RT_HISTORY", 24.0f), 1.0f, 60.0f);
         m_rtUBO.extra[0] = s_rtHistory / 64.0f;
-        m_rtUBO.extra[1] = s_rtExpose;
+        m_rtUBO.extra[1] = scene->Exaggeration(); // composite: shadow and occlusion strength, 1 = the game's own
         // Rays per pixel for a pixel with no history (it needs the full count; one
         // with a long history drops to a single ray, see the trace shader).
         static const float s_rtShadowRays = std::clamp(envf("NOVA64_RT_SHADOW_RAYS", 2.0f), 1.0f, 16.0f);
@@ -1694,6 +1719,15 @@ void main() {
 
         {
             static int s_rtLog = 0;
+            static const bool s_sceneDbg = std::getenv("NOVA64_RT_SCENE_DEBUG") != nullptr;
+            if (s_sceneDbg && (s_rtLog % 20) == 0) {
+                const float* P = scene->Projection();
+                const float* V = scene->Viewport();
+                Logger::Info("RTDBG[{}]: tris={} P=[{:.3f} {:.3f} {:.3f} {:.3f} | {:.3f} {:.3f} {:.3f} {:.3f} | {:.3f} "
+                             "{:.3f} {:.3f} {:.3f} | {:.3f} {:.3f} {:.3f} {:.3f}] vp=({:.1f},{:.1f},{:.1f},{:.1f})",
+                             s_rtLog, m_rtBVH.TriangleCount(), P[0], P[1], P[2], P[3], P[4], P[5], P[6], P[7], P[8],
+                             P[9], P[10], P[11], P[12], P[13], P[14], P[15], V[0], V[1], V[2], V[3]);
+            }
             if (s_rtLog < 600 && (s_rtLog < 6 || (s_rtLog % 60) == 0)) {
                 const auto& root = m_rtBVH.Nodes()[0];
                 Logger::Info("RT[{}]: tris={} nodes={} rootAABB=({:.0f},{:.0f},{:.0f})..({:.0f},{:.0f},{:.0f}) "

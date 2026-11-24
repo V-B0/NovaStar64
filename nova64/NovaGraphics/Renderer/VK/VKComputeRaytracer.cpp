@@ -356,7 +356,8 @@ bool VKComputeRaytracer::EnsureImages(const VKContext& ctx, FrameRes& fr, uint32
     // Pass-1 intermediates (half res, pure storage).
     if (!CreateStorageImage(ctx, rw, rh, VK_FORMAT_R8G8B8A8_UNORM, 0, fr.lit.image, fr.lit.mem, fr.lit.view))
         return false;
-    if (!CreateStorageImage(ctx, rw, rh, VK_FORMAT_R8G8B8A8_UNORM, 0, fr.shd.image, fr.shd.mem, fr.shd.view))
+    // shd holds the RSP lighting terms, which can exceed 1, so it is half-float like the g-buffer.
+    if (!CreateStorageImage(ctx, rw, rh, VK_FORMAT_R16G16B16A16_SFLOAT, 0, fr.shd.image, fr.shd.mem, fr.shd.view))
         return false;
     if (!CreateStorageImage(ctx, rw, rh, VK_FORMAT_R8G8B8A8_UNORM, 0, fr.occ.image, fr.occ.mem, fr.occ.view))
         return false;
