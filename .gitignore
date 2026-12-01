@@ -49,3 +49,8 @@ dump/
 # Editor settings are personal (paths, launch targets); don't share them.
 .vscode/
 .DS_Store
+
+# The site's copies of shared files (site/prepare.sh makes them)
+site/media/showcase/
+site/fonts/
+site/icon.png

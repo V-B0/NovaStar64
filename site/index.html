@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NovaStar64 — a Nintendo 64 emulator for macOS, Windows and Linux</title>
+  <meta name="description" content="NovaStar64 is a free, open-source Nintendo 64 emulator with a game library, four save-state slots per game and a rewind strip. Installers for macOS, Windows and Linux.">
+  <meta name="theme-color" content="#0F0A09">
+  <meta property="og:title" content="NovaStar64">
+  <meta property="og:description" content="A free Nintendo 64 emulator for macOS, Windows and Linux, with save states and a rewind strip.">
+  <meta property="og:image" content="media/showcase/mm-gameplay.jpg">
+  <link rel="icon" href="icon.png">
+  <link rel="preload" href="fonts/Inter-Bold.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="site.css">
+</head>
+<body>
+
+<!-- The cartridge. It holds the page's title, what NovaStar64 is, and the download. -->
+<header class="hero" id="top">
+  <div class="hero__stage">
+    <img class="hero__room" src="media/showcase/mm-gameplay.jpg" width="1600" height="900"
+         alt="" aria-hidden="true">
+    <article class="cart" aria-labelledby="title">
+      <div class="cart__top">
+        <h1 id="title" class="cart__name">NovaStar64</h1>
+        <p class="cart__version">Version <span data-version>1.0.0</span></p>
+      </div>
+      <div class="cart__label">
+        <video class="cart__clip" autoplay muted loop playsinline preload="metadata"
+               poster="media/flyover-poster.jpg" width="720" height="504"
+               aria-label="Super Mario 64 running in NovaStar64: Lakitu flies away from the castle">
+          <source src="media/flyover.mp4" type="video/mp4">
+        </video>
+        <div class="cart__words">
+          <p class="cart__lede">A free Nintendo 64 emulator for macOS, Windows and Linux, with save states and a rewind strip.</p>
+          <ul class="cart__facts">
+            <li>Free and open source</li>
+            <li>macOS · Windows · Linux</li>
+            <li>Bring your own games</li>
+          </ul>
+        </div>
+      </div>
+      <div class="cart__foot">
+        <p class="cart__credit">By Varga Bálint</p>
+        <a class="button" data-download href="https://github.com/V-B0/NovaStar64/releases/latest">
+          <span data-download-label>Download NovaStar64</span>
+        </a>
+        <a class="cart__link" href="https://github.com/V-B0/NovaStar64">Source on GitHub</a>
+      </div>
+    </article>
+  </div>
+</header>
+
+<!-- The same cartridge, small, once the big one has been scrolled away. -->
+<a class="stub" data-download href="https://github.com/V-B0/NovaStar64/releases/latest" aria-label="Download NovaStar64">
+  <span class="stub__name">NovaStar64</span>
+  <span class="stub__action" data-download-short>Download</span>
+</a>
+
+<main>
+
+  <!-- Rewind, save states, the library: a square plate and its three tabs. -->
+  <section class="plate" id="rewind" aria-labelledby="plate-title">
+    <div class="plate__picture">
+      <figure class="plate__panel" data-panel="rewind">
+        <div class="scrub">
+          <img class="scrub__frame" data-frame src="media/rewind/25.jpg" width="800" height="560"
+               alt="Super Mario 64 in NovaStar64: Lakitu over the castle moat, the newest picture on the rewind strip">
+          <div class="scrub__strip" data-strip aria-hidden="true"></div>
+          <label class="scrub__control">
+            <span class="scrub__hint">Drag back through the last few seconds</span>
+            <input type="range" min="0" max="25" value="25" step="1" data-scrub
+                   aria-label="Rewind: choose a moment from the last few seconds">
+          </label>
+        </div>
+      </figure>
+      <figure class="plate__panel" data-panel="states">
+        <img src="media/showcase/pause-menu.jpg" width="1280" height="720" loading="lazy"
+             alt="The pause menu with four save-state slots, each showing a picture of where it was saved">
+      </figure>
+      <figure class="plate__panel" data-panel="library">
+        <img src="media/showcase/launcher-home.png" width="1280" height="720" loading="lazy"
+             alt="The launcher's Home page: the game last played with its picture, and a row of recent games">
+      </figure>
+    </div>
+
+    <div class="plate__text">
+      <div class="tabs" role="tablist" aria-label="Playing in NovaStar64">
+        <button role="tab" data-tab="rewind" aria-selected="true">Rewind</button>
+        <button role="tab" data-tab="states" aria-selected="false">Save states</button>
+        <button role="tab" data-tab="library" aria-selected="false">Library</button>
+      </div>
+      <div class="plate__copy" data-copy="rewind">
+        <h2 id="plate-title">Go back and try again</h2>
+        <p>NovaStar64 keeps a picture of the last few seconds of play. Press Backspace, pick the moment before the
+          missed jump, and play on from there. The strip on the left is that, with real frames: drag it.</p>
+      </div>
+      <div class="plate__copy" data-copy="states">
+        <h2>Four slots, with pictures</h2>
+        <p>Esc opens the pause menu. Every game has four save-state slots, and each slot shows a picture of where you
+          saved, so you choose by what you see rather than by a date.</p>
+      </div>
+      <div class="plate__copy" data-copy="library">
+        <h2>Your games, ready to play</h2>
+        <p>Home shows the game you played last, with its picture, and the ones before it. Library, Recent and
+          Favorites hold the rest. Add a game once and it stays.</p>
+      </div>
+      <div class="plate__actions">
+        <a class="cell cell--ink" data-download href="https://github.com/V-B0/NovaStar64/releases/latest">Download NovaStar64</a>
+        <a class="cell cell--tone" href="https://github.com/V-B0/NovaStar64#controls">Keys and controller</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- What it does, set as the spec sheet that comes with the cartridge. -->
+  <section class="spec" id="features" aria-labelledby="spec-title">
+    <figure class="spec__picture">
+      <img src="media/showcase/settings-video.png" width="1280" height="720" loading="lazy"
+           alt="The Video settings page: each option with a line of help and its control">
+      <figcaption>Settings → Video. Every option has a line saying what it does.</figcaption>
+    </figure>
+    <div class="sheet">
+      <h2 id="spec-title">What it does</h2>
+      <div class="sheet__group">
+        <h3>Playing</h3>
+        <dl>
+          <div class="row"><dt>Save states</dt><dd>4 per game</dd></div>
+          <div class="row"><dt>Rewind</dt><dd>Backspace</dd></div>
+          <div class="row"><dt>Double speed</dt><dd>Tab</dd></div>
+          <div class="row"><dt>Players</dt><dd>4</dd>
+            <p>Keyboard or game controllers, every button rebindable, with the N64's own stick range.</p></div>
+        </dl>
+      </div>
+      <div class="sheet__group">
+        <h3>Picture</h3>
+        <dl>
+          <div class="row"><dt>Internal resolution</dt><dd>1x to 8x</dd></div>
+          <div class="row"><dt>Graphics drivers</dt><dd>Vulkan, OpenGL</dd></div>
+          <div class="row"><dt>Widescreen</dt><dd>16:9</dd></div>
+          <div class="row"><dt>Texture packs</dt><dd>Rice format</dd></div>
+          <div class="row"><dt>Ray-traced lighting</dt><dd>Experimental</dd>
+            <p>Shadows and ambient occlusion on top of the game's own lighting, with a slider to exaggerate them.</p></div>
+        </dl>
+      </div>
+      <div class="sheet__group">
+        <h3>The console's parts</h3>
+        <dl>
+          <div class="row"><dt>Cartridge saves</dt><dd>EEPROM, SRAM, FlashRAM</dd></div>
+          <div class="row"><dt>Rumble Pak</dt><dd>Shakes the window</dd></div>
+          <div class="row"><dt>Controller Pak</dt><dd>32 KB per player</dd></div>
+          <div class="row"><dt>TV standard</dt><dd>NTSC and PAL</dd></div>
+        </dl>
+      </div>
+      <div class="sheet__group">
+        <h3>Price</h3>
+        <dl>
+          <div class="row"><dt>NovaStar64</dt><dd>Free</dd>
+            <p>Open source under the GPL-2.0. It collects nothing and makes no network connections.</p></div>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <!-- The launcher's screens, each tagged like a print. -->
+  <section class="tiles" id="screens" aria-labelledby="tiles-title">
+    <h2 id="tiles-title">Inside the launcher</h2>
+    <ul class="tiles__grid">
+      <li class="tile tile--a">
+        <a href="media/showcase/launcher-home.png"><img src="media/showcase/launcher-home.png" width="1280" height="720" loading="lazy" alt="The launcher's Home page with the game last played and recent games"></a>
+        <div class="tile__strip"><p class="tile__values"><span>Home</span><span>Library</span><span>Recent</span><span>Favorites</span></p><p class="tile__meta"><span>Launcher</span><span>Home page</span></p><p>Your games, last played first</p></div>
+      </li>
+      <li class="tile tile--b">
+        <a href="media/showcase/simulator.png"><img src="media/showcase/simulator.png" width="1280" height="720" loading="lazy" alt="The Simulator: a Nintendo 64 wired to a cartridge, a TV and two controllers, one with a Rumble Pak"></a>
+        <div class="tile__strip"><p class="tile__values"><span>Console</span><span>TV</span><span>Pads</span><span>Paks</span></p><p class="tile__meta"><span>Simulator</span><span>Per game</span></p><p>Wire a console for one game</p></div>
+      </li>
+      <li class="tile tile--c">
+        <a href="media/showcase/pause-menu.jpg"><img src="media/showcase/pause-menu.jpg" width="1280" height="720" loading="lazy" alt="The pause menu with four save-state slots, each with a picture"></a>
+        <div class="tile__strip"><p class="tile__values"><span>Slot 1</span><span>Slot 2</span><span>Slot 3</span><span>Slot 4</span></p><p class="tile__meta"><span>Pause menu</span><span>Esc</span></p><p>Save states with pictures</p></div>
+      </li>
+      <li class="tile tile--d">
+        <a href="media/showcase/rewind.jpg"><img src="media/showcase/rewind.jpg" width="1280" height="720" loading="lazy" alt="The rewind strip along the bottom of the window"></a>
+        <div class="tile__strip"><p class="tile__values"><span>Back</span><span>Pick</span><span>Play</span><span>On</span></p><p class="tile__meta"><span>Rewind</span><span>Backspace</span></p><p>The last few seconds, as pictures</p></div>
+      </li>
+      <li class="tile tile--b">
+        <a href="media/showcase/settings-controls.png"><img src="media/showcase/settings-controls.png" width="1280" height="720" loading="lazy" alt="The Controls settings: window shake for the Rumble Pak, players and their paks"></a>
+        <div class="tile__strip"><p class="tile__values"><span>Players</span><span>Keys</span><span>Paks</span><span>Shake</span></p><p class="tile__meta"><span>Settings</span><span>Controls</span></p><p>Four players, rebindable</p></div>
+      </li>
+      <li class="tile tile--a">
+        <a href="media/showcase/mm-dialogue.jpg"><img src="media/showcase/mm-dialogue.jpg" width="1280" height="720" loading="lazy" alt="Majora's Mask: a dialogue box in the launcher window"></a>
+        <div class="tile__strip"><p class="tile__values"><span>NTSC-U</span><span>FlashRAM</span><span>HLE</span><span>Vulkan</span></p><p class="tile__meta"><span>Majora's Mask</span><span>In the window</span></p><p>Played through</p></div>
+      </li>
+      <li class="tile tile--d">
+        <a href="media/showcase/sm64-gameplay.jpg"><img src="media/showcase/sm64-gameplay.jpg" width="1280" height="720" loading="lazy" alt="Super Mario 64: the castle fly-over at 4x internal resolution"></a>
+        <div class="tile__strip"><p class="tile__values"><span>NTSC-U</span><span>EEPROM</span><span>4x</span><span>Vulkan</span></p><p class="tile__meta"><span>Super Mario 64</span><span>Fly-over</span></p><p>Played through</p></div>
+      </li>
+      <li class="tile tile--c">
+        <a href="media/showcase/mm-gameplay.jpg"><img src="media/showcase/mm-gameplay.jpg" width="1280" height="720" loading="lazy" alt="Majora's Mask gameplay in the launcher window"></a>
+        <div class="tile__strip"><p class="tile__values"><span>NTSC-U</span><span>FlashRAM</span><span>HLE</span><span>Vulkan</span></p><p class="tile__meta"><span>Majora's Mask</span><span>Gameplay</span></p><p>Played through</p></div>
+      </li>
+    </ul>
+  </section>
+
+  <!-- From download to playing, per system, printed as a slip. -->
+  <section class="slip-section" id="install" aria-labelledby="install-title">
+    <div class="slip-section__intro">
+      <h2 id="install-title">From download to playing</h2>
+      <p>Pick your system. The button and the steps follow it, with the file from the newest release. NovaStar64
+        comes without games: you add your own, legally obtained, as <span class="nowrap">.z64</span>,
+        <span class="nowrap">.n64</span> or <span class="nowrap">.v64</span> files.</p>
+      <div class="os" role="tablist" aria-label="Your system">
+        <button role="tab" data-os="mac" aria-selected="true">macOS</button>
+        <button role="tab" data-os="windows" aria-selected="false">Windows</button>
+        <button role="tab" data-os="linux" aria-selected="false">Linux</button>
+      </div>
+      <a class="button button--wide" data-os-download href="https://github.com/V-B0/NovaStar64/releases/latest">Download for macOS</a>
+      <p class="slip-section__small">
+        <a data-sums href="https://github.com/V-B0/NovaStar64/releases/latest">Checksums</a> ·
+        <a href="https://github.com/V-B0/NovaStar64/releases">Every release</a> ·
+        <a href="https://github.com/V-B0/NovaStar64#build-from-source">Build from source</a>
+      </p>
+    </div>
+
+    <div class="slips">
+      <div class="slip" data-slip="mac">
+        <h3>macOS, Apple Silicon</h3>
+        <h4>Download</h4>
+        <div class="row"><span data-file="mac">NovaStar64-1.0.0-macOS.dmg</span><span data-size="mac">.dmg</span></div>
+        <h4>Install</h4>
+        <div class="row"><span>Open it, drag NovaStar64 onto Applications</span><span>30 s</span></div>
+        <div class="row"><span>First open: System Settings → Privacy &amp; Security → Open Anyway</span><span>once</span></div>
+        <h4>Play</h4>
+        <div class="row"><span>Add game, choose your ROM</span><span>1 min</span></div>
+        <div class="row"><span>Press Play</span><span>now</span></div>
+        <p class="slip__total"><span>Playing</span><span>about 3 minutes</span></p>
+      </div>
+      <div class="slip" data-slip="windows">
+        <h3>Windows, 64-bit</h3>
+        <h4>Download</h4>
+        <div class="row"><span data-file="windows">NovaStar64-1.0.0-Windows-Setup.exe</span><span data-size="windows">.exe</span></div>
+        <h4>Install</h4>
+        <div class="row"><span>Run the setup wizard</span><span>1 min</span></div>
+        <div class="row"><span>If SmartScreen stops it: More info → Run anyway</span><span>once</span></div>
+        <div class="row"><span>Or: the portable zip, which installs nothing</span><span><a data-file-link="portable" href="https://github.com/V-B0/NovaStar64/releases/latest">.zip</a></span></div>
+        <h4>Play</h4>
+        <div class="row"><span>Add game, choose your ROM</span><span>1 min</span></div>
+        <p class="slip__total"><span>Playing</span><span>about 3 minutes</span></p>
+      </div>
+      <div class="slip" data-slip="linux">
+        <h3>Linux, x86-64</h3>
+        <h4>Download</h4>
+        <div class="row"><span data-file="linux">NovaStar64-1.0.0-Linux-x86_64.AppImage</span><span data-size="linux">.AppImage</span></div>
+        <h4>Install</h4>
+        <div class="row"><span>chmod +x NovaStar64-*.AppImage</span><span>5 s</span></div>
+        <div class="row"><span>Needs FUSE 2 to start by double-click (libfuse2t64 on Ubuntu 24.04)</span><span>once</span></div>
+        <h4>Play</h4>
+        <div class="row"><span>Run it, add game, choose your ROM</span><span>1 min</span></div>
+        <p class="slip__total"><span>Playing</span><span>about 2 minutes</span></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Questions, answered plainly, limits included. -->
+  <section class="faq" id="faq" aria-labelledby="faq-title">
+    <div class="faq__column">
+      <h2 id="faq-title" class="faq__word">FAQ</h2>
+      <details open>
+        <summary>Which games work?</summary>
+        <p>Super Mario 64, Ocarina of Time and Majora's Mask (NTSC-U) have been played through. Nothing else has been
+          checked systematically yet, so other games may have rough edges. Please report what you find.</p>
+      </details>
+      <details>
+        <summary>Does it come with games?</summary>
+        <p>No. NovaStar64 is the emulator only. You add your own legally obtained ROM images (.z64, .n64, .v64) with
+          Add game.</p>
+      </details>
+      <details>
+        <summary>Why does my computer warn me about it?</summary>
+        <p>The macOS and Windows installers are not signed with a paid certificate. On macOS, open System Settings →
+          Privacy &amp; Security and click Open Anyway; on Windows, click More info, then Run anyway. You do this once.
+          Each file has a checksum on the release page.</p>
+      </details>
+      <details>
+        <summary>Where are my saves and settings?</summary>
+        <p>In your user data folder: <span class="nowrap">~/Library/Application Support/NovaStar64</span> on macOS,
+          <span class="nowrap">%LOCALAPPDATA%\NovaStar64</span> on Windows, <span class="nowrap">~/.local/share/NovaStar64</span>
+          for the AppImage. Updating or uninstalling never touches them. Settings → Emulation → Open data folder shows it.</p>
+      </details>
+      <details>
+        <summary>Can I use a game controller?</summary>
+        <p>Yes, up to four, with every button rebindable. A controller also drives the launcher's menus. Each player can
+          have a Rumble Pak, which also shakes the window, or a Controller Pak memory card.</p>
+      </details>
+      <details>
+        <summary>What about Intel Macs and other Linux systems?</summary>
+        <p>The installers cover Apple Silicon Macs (macOS 13.3 or later), 64-bit Windows and x86-64 Linux like Ubuntu
+          24.04. Intel Macs, older distributions and ARM64 Linux build from source; the README says how.</p>
+      </details>
+      <details>
+        <summary>Is it really free?</summary>
+        <p>Yes. NovaStar64 is open source under the GPL-2.0. Its CPU core and RSP began as a fork of Project64 and are
+          credited as such; the graphics pipeline, launcher, controller support and sound were written from scratch.</p>
+      </details>
+      <details>
+        <summary>Does it collect anything?</summary>
+        <p>No. The program makes no network connections and keeps everything in its own data folder.</p>
+      </details>
+      <details>
+        <summary>What is still missing?</summary>
+        <p>The Transfer Pak, netplay and RetroAchievements. Majora's Mask has some incomplete visual effects, and the
+          Linux AppImage has not been tried on a Linux machine yet.</p>
+      </details>
+    </div>
+  </section>
+
+</main>
+
+<!-- The back of the cartridge. -->
+<footer class="back" aria-labelledby="back-title">
+  <div class="back__top">
+    <p><strong>NovaStar64</strong> <span data-version>1.0.0</span></p>
+    <p>A Nintendo 64 emulator for macOS, Windows and Linux.</p>
+    <p>GPL-2.0 · © 2026 Varga Bálint</p>
+    <a class="back__up" href="#top">Back to the top</a>
+  </div>
+  <h2 id="back-title" class="visually-hidden">Source code and releases</h2>
+  <a class="back__line" href="https://github.com/V-B0/NovaStar64">github.com/<br><span class="nowrap">V&#8209;B0/NovaStar64</span></a>
+  <div class="back__meta">
+    <p><a href="https://github.com/V-B0/NovaStar64/releases">Releases</a> · <a href="https://github.com/V-B0/NovaStar64/issues">Report a bug</a> · <a href="https://github.com/V-B0/NovaStar64/blob/main/CHANGELOG.md">Changelog</a></p>
+    <p>Nintendo 64 is a trademark of Nintendo. NovaStar64 is not affiliated with or endorsed by Nintendo.</p>
+    <p>Set in Inter (SIL Open Font License)</p>
+  </div>
+</footer>
+
+<script src="site.js" defer></script>
+</body>
+</html>

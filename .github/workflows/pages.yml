@@ -1,0 +1,39 @@
+name: Website
+
+# Publishes the website in site/ to GitHub Pages (https://v-b0.github.io/NovaStar64/). It runs when site/ or the
+# pictures and fonts it shares with the repo change on main, or when you press "Run workflow" on the Actions tab.
+# Turn it on once in the repository's Settings → Pages → Build and deployment → Source: GitHub Actions.
+# The download buttons find the files of the newest published release by themselves, so a new release needs no
+# change here.
+
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "docs/showcase/**", "nova64/assets/fonts/**", "nova64/assets/icon/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy in the screenshots, fonts and icon
+        run: ./site/prepare.sh
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

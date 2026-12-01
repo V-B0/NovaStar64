@@ -735,3 +735,15 @@ Open a GitHub issue with:
 - A screenshot or capture for graphical issues.
 - A log, if you can: `--log <file>` writes one.
 - Your OS, and on macOS whether you're on Apple Silicon or Intel.
+
+## The website
+
+`site/` is the website, published to GitHub Pages by `.github/workflows/pages.yml` whenever it changes on `main`
+(turn Pages on once: Settings → Pages → Source: GitHub Actions). It is plain HTML, CSS and JavaScript with no build
+step. `site/prepare.sh` copies in the screenshots (`docs/showcase/`), the Inter fonts and the icon, so each lives once
+in git; run it, then `python3 -m http.server -d site 8064`, to see the site at http://localhost:8064. The download
+buttons ask GitHub for the newest published release and pick its files by name (`*-macOS.dmg`, `*-Setup.exe`,
+`*-portable.zip`, `*.AppImage`, `SHA256SUMS.txt`), so keep those names in `.github/workflows/release.yml`; without a
+published release they link to the releases page. The rewind frames and the clip in `site/media/` are real
+NovaStar64 output (Super Mario 64, headless, `NOVA64_SHOT_EVERY`).
+

@@ -20,7 +20,8 @@
 <p align="center">
   <a href="https://github.com/V-B0/NovaStar64/releases/latest"><b>Download the latest release</b></a>
   &nbsp;·&nbsp; installers for macOS, Windows and Linux &nbsp;·&nbsp;
-  <a href="#install">how to install</a>
+  <a href="#install">how to install</a> &nbsp;·&nbsp;
+  <a href="https://v-b0.github.io/NovaStar64/">website</a>
 </p>
 
 <p align="center">
